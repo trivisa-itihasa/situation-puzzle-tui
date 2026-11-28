@@ -146,10 +146,10 @@ RUST_LOG=debug cargo run    # ログはログファイルに出る
 
 <!-- オーナーが更新する -->
 
-- 現在のフェーズ: Phase 1（ドメイン）
-- 直近の目標: `domain` に `Puzzle` と `GameSession` を作り、単体テストでゲーム進行のルールを表現する
+- 現在のフェーズ: Phase 1（ドメイン）進行中。Step 1（`Puzzle` の型と検証）は完了
+- 直近の目標: `domain` に `GameSession`・`Turn`・`Answer`・`GameStatus` を作り、単体テストでゲーム進行のルールを表現する
 - 困っていること: なし
-- 引き継ぎ: `docs/STATUS.md` に Phase 0 の完了内容、決めたこと、注意点をまとめてある
+- 引き継ぎ: `docs/STATUS.md` に Phase 0 と Phase 1 Step 1 の完了内容、決めたこと、注意点をまとめてある
 
 ## 返答のスタイル
 

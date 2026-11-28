@@ -2,6 +2,7 @@
 
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 
+pub mod domain;
 pub mod logging;
 pub mod ui;
 
