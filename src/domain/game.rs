@@ -43,6 +43,17 @@ pub enum GameStatus {
     GaveUp,
 }
 
+/// The LLM's judgment of the player's final answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// The final answer explains the solution.
+    Correct,
+    /// The final answer is on the right track but incomplete.
+    Close,
+    /// The final answer is wrong.
+    Incorrect,
+}
+
 /// One puzzle and the turns recorded while playing it.
 #[derive(Debug)]
 pub struct GameSession {
@@ -99,6 +110,24 @@ impl GameSession {
             return Err(GameError::AlreadyFinished);
         }
         self.status = GameStatus::GaveUp;
+        Ok(())
+    }
+
+    /// A `Correct` verdict ends the game as solved. `Close` and `Incorrect`
+    /// leave the game playing so the player can try again.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GameError::AlreadyFinished`] when the game is already over.
+    pub fn submit_verdict(&mut self, verdict: Verdict) -> Result<(), GameError> {
+        if self.status != GameStatus::Playing {
+            return Err(GameError::AlreadyFinished);
+        }
+
+        match verdict {
+            Verdict::Correct => self.status = GameStatus::Solved,
+            Verdict::Close | Verdict::Incorrect => {}
+        }
         Ok(())
     }
 
@@ -265,6 +294,103 @@ mod tests {
 
         assert_eq!(session.status(), GameStatus::GaveUp);
         assert_eq!(session.turns().len(), 1, "give_up must not clear turns");
+    }
+
+    #[test]
+    fn correct_verdict_solves_the_session() {
+        let mut session = new_session();
+        session
+            .submit_verdict(Verdict::Correct)
+            .expect("valid verdict");
+        assert_eq!(session.status(), GameStatus::Solved);
+    }
+
+    #[test]
+    fn close_verdict_keeps_playing() {
+        let mut session = new_session();
+        session
+            .submit_verdict(Verdict::Close)
+            .expect("valid verdict");
+        assert_eq!(session.status(), GameStatus::Playing);
+        assert_eq!(session.record_turn("Was he thirsty?", Answer::No), Ok(()));
+    }
+
+    #[test]
+    fn incorrect_verdict_keeps_playing() {
+        let mut session = new_session();
+        session
+            .submit_verdict(Verdict::Incorrect)
+            .expect("valid verdict");
+        assert_eq!(session.status(), GameStatus::Playing);
+    }
+
+    #[test]
+    fn incorrect_then_correct_solves() {
+        let mut session = new_session();
+        session
+            .submit_verdict(Verdict::Incorrect)
+            .expect("valid verdict");
+        session
+            .submit_verdict(Verdict::Correct)
+            .expect("valid verdict");
+        assert_eq!(session.status(), GameStatus::Solved);
+    }
+
+    #[test]
+    fn rejects_question_after_solved() {
+        let mut session = new_session();
+        session
+            .submit_verdict(Verdict::Correct)
+            .expect("valid verdict");
+        assert_eq!(
+            session.record_turn("Was he thirsty?", Answer::Yes),
+            Err(GameError::AlreadyFinished)
+        );
+    }
+
+    #[test]
+    fn rejects_give_up_after_solved() {
+        let mut session = new_session();
+        session
+            .submit_verdict(Verdict::Correct)
+            .expect("valid verdict");
+        assert_eq!(session.give_up(), Err(GameError::AlreadyFinished));
+    }
+
+    #[test]
+    fn rejects_verdict_after_give_up() {
+        let mut session = new_session();
+        session.give_up().expect("first give up");
+        assert_eq!(
+            session.submit_verdict(Verdict::Correct),
+            Err(GameError::AlreadyFinished)
+        );
+    }
+
+    #[test]
+    fn rejects_second_verdict_after_solved() {
+        let mut session = new_session();
+        session
+            .submit_verdict(Verdict::Correct)
+            .expect("first verdict");
+        assert_eq!(
+            session.submit_verdict(Verdict::Correct),
+            Err(GameError::AlreadyFinished)
+        );
+        assert_eq!(session.status(), GameStatus::Solved);
+    }
+
+    #[test]
+    fn solving_keeps_recorded_turns() {
+        let mut session = new_session();
+        session
+            .record_turn("Was he thirsty?", Answer::No)
+            .expect("valid turn");
+        session
+            .submit_verdict(Verdict::Correct)
+            .expect("valid verdict");
+        assert_eq!(session.turns().len(), 1);
         assert_eq!(session.turns()[0].question(), "Was he thirsty?");
+        assert_eq!(session.status(), GameStatus::Solved);
     }
 }
