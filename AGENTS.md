@@ -146,10 +146,11 @@ RUST_LOG=debug cargo run    # ログはログファイルに出る
 
 <!-- オーナーが更新する -->
 
-- 現在のフェーズ: Phase 1（ドメイン）進行中。Step 1（`Puzzle` の型と検証）は完了
-- 直近の目標: `domain` に `GameSession`・`Turn`・`Answer`・`GameStatus` を作り、単体テストでゲーム進行のルールを表現する
+- 現在のフェーズ: Phase 1（ドメイン）完了。次は Phase 2（TUI の骨組み）
+- 直近の目標: `app` の `State`・`Action`・`update`・`Effect` とイベントループを作り、Home と Play をダミーの出題者で動かす
 - 困っていること: なし
-- 引き継ぎ: `docs/STATUS.md` に Phase 0 と Phase 1 Step 1 の完了内容、決めたこと、注意点をまとめてある
+- 引き継ぎ: `docs/STATUS.md` に Phase 0〜Phase 1 の完了内容と決定（`Verdict`、UUID、手入力 URL、`PuzzleError`）をまとめてある
+- 決定: 問題 ID は UUID（Phase 3 で実装）。Editor の URL 手入力は出典表示用に許可し、`PuzzleError::InvalidUrl` を Phase 3 で追加する。今の `PuzzleError` は3つのまま
 
 ## 返答のスタイル
 

@@ -1,6 +1,6 @@
 # situation-puzzle-tui 実装計画書
 
-最終更新: 2026-11-29
+最終更新: 2026-11-30
 
 ## 概要とゴール
 
@@ -31,6 +31,9 @@ LLM 接続は「OpenAI互換API（BYOK）」と「Sign in with ChatGPT」の2本
 | 問題文・LLM の返答 | 言語は自由 | 問題ごとに言語を持たせ、LLM はその言語で答える |
 | 遊び方 | シングルプレイ | マルチプレイは対象外 |
 | 保存先 | ローカルのファイル | 設定・問題とも TOML（人が読み書きしやすい） |
+| 問題 ID | UUID | Phase 3 で `uuid`（v4）を追加。`PuzzleId` の生成と読み込みに使う |
+| 出典 URL の手入力 | Editor で許可する | 出典表示用。ページ取得はせず、Discover の取得経路に任せる |
+| URL の検証 | `url::Url` でパースし、`http` / `https` のみ許可 | `PuzzleError::InvalidUrl` を Phase 3 で追加。空も `InvalidUrl` に含める |
 | エージェントの関わり方 | 方針の提案と短いコード例まで | 詳細は AGENTS.md |
 
 ## 画面構成
@@ -42,7 +45,7 @@ LLM 接続は「OpenAI互換API（BYOK）」と「Sign in with ChatGPT」の2本
 | Home | メニュー。最近遊んだ問題と、使用中の LLM プロファイルを表示する |
 | Library | 保存済みの問題の一覧。絞り込み、遊ぶ、編集、削除 |
 | Play | 出題画面。質問の入力、回答の履歴、ヒント、最終解答、ギブアップ |
-| Editor | 問題の手動作成と編集。LLM が生成した問題もここで確認してから保存する |
+| Editor | 問題の手動作成と編集。LLM が生成した問題もここで確認してから保存する。出典（Manual / Generated / Web）と URL を設定できる |
 | Discover | キーワードから Web 上の問題を探し、候補を選んで取り込む |
 | Settings | LLM プロファイル、検索プロバイダ、ChatGPT ログイン、UI 言語、テーマ |
 
@@ -183,9 +186,9 @@ UI 文字列は `enum Text { Ask, GiveUp, QuestionCount(usize), .. }` のよう�
 
 ### 保存と設定
 
-保存場所は `directories` クレートで OS ごとの標準パスを使う。設定は `config.toml`（LLM プロファイル、検索プロバイダ、UI 言語、テーマ）、問題は `puzzles/<id>.toml` に1問1ファイルで置く。
+保存場所は `directories` クレートで OS ごとの標準パスを使う。設定は `config.toml`（LLM プロファイル、検索プロバイダ、UI 言語、テーマ）、問題は `puzzles/<uuid>.toml` に1問1ファイルで置く。
 
-問題は ID、タイトル、問題文、真相、ヒント、言語、タグ、出典（手動・生成・Web の URL）、作成日時を持つ。保存は `PuzzleRepository` trait 越しに行い、テストではメモリ上の実装に差し替える。
+問題は UUID の ID、タイトル、問題文、真相、ヒント、言語、タグ、出典（手動・生成・Web の URL）、作成日時を持つ。保存は `PuzzleRepository` trait 越しに行い、テストではメモリ上の実装に差し替える。
 
 ## 主要クレート候補
 
@@ -202,7 +205,8 @@ UI 文字列は `enum Text { Ask, GiveUp, QuestionCount(usize), .. }` のよう�
 | ログ | tracing、tracing-subscriber、tracing-appender | TUI 中は画面に出せないのでファイルへ |
 | パス | directories | OS ごとの設定・データの場所 |
 | 文字幅 | unicode-width | 全角文字の表示幅とカーソル位置 |
-| ID・日時 | uuid、jiff（または chrono） | 問題の ID と作成日時 |
+| ID・日時 | uuid（v4）、jiff（または chrono） | 問題の ID と作成日時。ID は UUID にする |
+| URL 検証 | url | Web 出典のパースと `http` / `https` の判定。reqwest も内部で使う |
 | 秘密情報 | keyring | API キーとトークンを OS の鍵管理に保存 |
 | OAuth | sha2、base64、rand、webbrowser、jsonwebtoken | PKCE の生成、ブラウザ起動、ID トークンの検証 |
 | HTML 処理 | scraper または html2text | 取得したページから本文を取り出す |
@@ -233,9 +237,9 @@ edition 2024 でプロジェクトを作り、`lib.rs` と `main.rs` に分け�
 
 ### Phase 1: ドメイン
 
-`Puzzle`、`PuzzleId`（String の newtype）、`Language`、`Source` と、`Answer`（回答4種）、`GameSession`、`Turn`、`Verdict`（最終判定）を作る。ゲームの状態（プレイ中・正解・ギブアップ）は `GameStatus` という enum で表し、終了後の質問などはエラーにする。
+`Puzzle`、`PuzzleId`（String の newtype）、`Language`、`Source` と、`Answer`（回答4種）、`GameSession`、`Turn`、`Verdict`（最終判定）を作る。`Verdict` は型と `Solved` への遷移までを Phase 1 で作り、LLM の応答との接続は Phase 5 で行う。ゲームの状態（プレイ中・正解・ギブアップ）は `GameStatus` という enum で表し、終了後の質問などはエラーにする。
 
-`Puzzle` は id・title・scenario・solution・hints・language・source だけを持ち、tags と created_at は Phase 3 の保存設計で足す。フィールドは private にして `Puzzle::new` で検証し、空のタイトルや問題文を持つ `Puzzle` を作れないようにする。`Language` はまず English と Japanese の2つ。
+`Puzzle` は id・title・scenario・solution・hints・language・source だけを持ち、tags と created_at は Phase 3 の保存設計で足す。フィールドは private にして `Puzzle::new` で検証し、空のタイトルや問題文を持つ `Puzzle` を作れないようにする。`Language` はまず English と Japanese の2つ。問題 ID の UUID 化と URL の検証は Phase 3 で行う。
 
 完了の目安: ゲーム進行のルールを単体テストで説明できる。
 
@@ -249,6 +253,8 @@ State・Action・update・Effect とイベントループを作り、Home と Pl
 
 `config.toml` の読み書き（なければ既定値）、`PuzzleRepository` trait と TOML ファイル版の実装、Library と Editor の画面を作る。Editor には複数行の入力欄が必要になる。
 
+問題 ID は UUID で生成し、保存ファイルから読み込むときも UUID として検証する。Editor の出典は Manual / Generated / Web から選べるようにし、Web のときは URL を手入力できる。URL は `url::Url` で `http` / `https` を検証し、不正なら `PuzzleError::InvalidUrl` を返す。URL のページ取得は Editor では行わない。
+
 完了の目安: 問題を書いて保存し、再起動後も一覧から遊べる。
 
 ### Phase 4: LLM 接続（BYOK）
@@ -259,13 +265,13 @@ Chat Completions のクライアント、LLM プロファイル（base URL・モ
 
 ### Phase 5: 生成・判定・ストリーミング
 
-テーマと言語を指定した問題生成、真相を見ずに遊ぶ「生成してすぐ遊ぶ」、ヒント、最終解答の判定 `Verdict`（Correct / Close / Incorrect）を作る。真相の解説など長い文章は SSE で逐次表示する。
+テーマと言語を指定した問題生成、真相を見ずに遊ぶ「生成してすぐ遊ぶ」、ヒント、最終解答の判定を作る。最終解答の判定は、LLM の応答から `Verdict`（Correct / Close / Incorrect）を受け取り、Phase 1 の `submit_verdict` に渡す。真相の解説など長い文章は SSE で逐次表示する。
 
 完了の目安: LLM が作った問題を、真相を見ずに解答判定まで遊べる。
 
 ### Phase 6: Discover
 
-`SearchProvider` trait と実装を1つ、ページ取得と本文抽出、LLM による問題の抜き出し、候補一覧の画面を作る。タイムアウトとリクエスト間隔に気をつけ、出典 URL を必ず保存する。
+`SearchProvider` trait と実装を1つ、ページ取得と本文抽出、LLM による問題の抜き出し、候補一覧の画面を作る。タイムアウトとリクエスト間隔に気をつけ、出典 URL を必ず保存する。ページ取得と本文抽出は Discover 専用にせず、将来の手入力 URL からの取り込みにも使える形で service に置く。
 
 完了の目安: キーワードから候補が出て、1つ選んでライブラリに保存できる。
 
@@ -308,12 +314,13 @@ CI（GitHub Actions など）では `cargo fmt --check`、`cargo clippy --all-ta
 | 利用上限のエラー | 429（上限到達）や 403（対象外）で止まる | 自動で再試行し続けず、理由を画面に表示する |
 | ネタバレ | 真相をプロンプトに入れるので、LLM が漏らすことがある | 指示で禁止し、回答は短い構造化出力にする。完全には防げないと割り切る |
 | 著作権 | Web 上の問題は投稿者の著作物 | 個人で遊ぶ用途に留め、出典 URL を保存して表示する。再配布の機能は作らない |
+| 手入力 URL | リンク切れ、不正な URL、取得時の SSRF | `url::Url` で `http` / `https` を検証する。Editor では取得せず、取得は Discover に任せ、ローカル / 私有 IP を拒否する |
 | 全角文字と IME | 表示幅やカーソル位置がずれる | 幅は unicode-width で計算し、日本語のスナップショットテストを用意する |
 | 秘密情報 | API キーやトークンの漏えい | 設定ファイルに平文で書かず、ログに出さず、.gitignore で守る |
 
 ## 未決事項
 
-次の点は、該当するフェーズに入ったときにエージェントと相談して決める。
+次の点は、該当するフェーズに入ったときにエージェントと相談して決める。Phase 1 の決定（UUID、手入力 URL、URL 検証）は「仕様の決定事項」に反映済み。
 
 - [ ] 検索プロバイダをどれにするか（Tavily、Brave Search API、SearXNG など）（Phase 6）
 - [ ] ヒントを問題に事前に用意するか、LLM にその場で作らせるか（Phase 5）
