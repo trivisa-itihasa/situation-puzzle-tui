@@ -192,10 +192,10 @@ mod tests {
     fn records_question_and_answer() {
         let mut session = new_session();
         session
-            .record_turn("Was he thirsty?", Answer::No)
+            .record_turn("Was the man thirsty?", Answer::No)
             .expect("valid turn");
         assert_eq!(session.turns().len(), 1);
-        assert_eq!(session.turns()[0].question(), "Was he thirsty?");
+        assert_eq!(session.turns()[0].question(), "Was the man thirsty?");
         assert_eq!(session.turns()[0].answer(), Answer::No);
     }
 
@@ -203,30 +203,30 @@ mod tests {
     fn trims_question_before_recording() {
         let mut session = new_session();
         session
-            .record_turn("   Was he thirsty?  ", Answer::No)
+            .record_turn("   Was the man thirsty?  ", Answer::No)
             .expect("valid turn");
-        assert_eq!(session.turns()[0].question(), "Was he thirsty?");
+        assert_eq!(session.turns()[0].question(), "Was the man thirsty?");
     }
 
     #[test]
     fn keeps_turns_in_order() {
         let mut session = new_session();
         session
-            .record_turn("Was he thirsty?", Answer::No)
+            .record_turn("Was the man thirsty?", Answer::No)
             .expect("valid turn");
         session
-            .record_turn("Did the bartender try to kill him?", Answer::No)
+            .record_turn("Did the bartender want to help him?", Answer::Yes)
             .expect("valid turn");
         session
-            .record_turn("Was the bartender female?", Answer::Irrelevant)
+            .record_turn("Is the bar's location relevant?", Answer::Irrelevant)
             .expect("valid turn");
         let questions: Vec<&str> = session.turns().iter().map(Turn::question).collect();
         assert_eq!(
             questions,
             [
-                "Was he thirsty?",
-                "Did the bartender try to kill him?",
-                "Was the bartender female?"
+                "Was the man thirsty?",
+                "Did the bartender want to help him?",
+                "Is the bar's location relevant?"
             ]
         );
     }
@@ -269,7 +269,7 @@ mod tests {
         let mut session = new_session();
         session.give_up().expect("first give up");
         assert_eq!(
-            session.record_turn("Was he thirsty?", Answer::Yes),
+            session.record_turn("Was the man thirsty?", Answer::Yes),
             Err(GameError::AlreadyFinished)
         );
         assert!(session.turns().is_empty(), "no turns yet");
@@ -287,7 +287,7 @@ mod tests {
     fn give_up_keeps_recorded_turns() {
         let mut session = new_session();
         session
-            .record_turn("Was he thirsty?", Answer::No)
+            .record_turn("Was the man thirsty?", Answer::No)
             .expect("valid turn");
 
         session.give_up().expect("first give up");
@@ -312,7 +312,10 @@ mod tests {
             .submit_verdict(Verdict::Close)
             .expect("valid verdict");
         assert_eq!(session.status(), GameStatus::Playing);
-        assert_eq!(session.record_turn("Was he thirsty?", Answer::No), Ok(()));
+        assert_eq!(
+            session.record_turn("Was the man thirsty?", Answer::No),
+            Ok(())
+        );
     }
 
     #[test]
@@ -343,7 +346,7 @@ mod tests {
             .submit_verdict(Verdict::Correct)
             .expect("valid verdict");
         assert_eq!(
-            session.record_turn("Was he thirsty?", Answer::Yes),
+            session.record_turn("Was the man thirsty?", Answer::Yes),
             Err(GameError::AlreadyFinished)
         );
     }
@@ -384,13 +387,13 @@ mod tests {
     fn solving_keeps_recorded_turns() {
         let mut session = new_session();
         session
-            .record_turn("Was he thirsty?", Answer::No)
+            .record_turn("Was the man thirsty?", Answer::No)
             .expect("valid turn");
         session
             .submit_verdict(Verdict::Correct)
             .expect("valid verdict");
         assert_eq!(session.turns().len(), 1);
-        assert_eq!(session.turns()[0].question(), "Was he thirsty?");
+        assert_eq!(session.turns()[0].question(), "Was the man thirsty?");
         assert_eq!(session.status(), GameStatus::Solved);
     }
 }
