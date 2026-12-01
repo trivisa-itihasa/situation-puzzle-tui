@@ -1,22 +1,35 @@
+//! Application state, actions, and the state transition function.
+
+/// A screen the app can show.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Screen {
+    /// The Home menu.
     Home,
+    /// The puzzle play screen.
     Play,
 }
 
+/// An entry in the Home menu.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum MenuItem {
+    /// Start a game.
     Play,
+    /// Quit the app.
     Quit,
 }
 
 impl MenuItem {
+    /// The next menu item, wrapping around.
+    #[must_use]
     pub fn next(self) -> Self {
         match self {
             Self::Play => Self::Quit,
             Self::Quit => Self::Play,
         }
     }
+
+    /// The previous menu item, wrapping around.
+    #[must_use]
     pub fn previous(self) -> Self {
         match self {
             Self::Play => Self::Quit,
@@ -25,15 +38,22 @@ impl MenuItem {
     }
 }
 
-#[derive(Debug, PartialEq)]
+/// A user intent that [`update`] handles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
+    /// Exit the app.
     Quit,
+    /// Go back one screen.
     Back,
+    /// Move the selection to the next menu item.
     Next,
+    /// Move the selection to the previous menu item.
     Previous,
+    /// Activate the selected menu item.
     Select,
 }
 
+/// The state the UI renders and `update` mutates.
 #[derive(Debug, PartialEq)]
 pub struct State {
     screen: Screen,
@@ -42,6 +62,7 @@ pub struct State {
 }
 
 impl State {
+    /// Creates the initial state on the Home screen.
     pub fn new() -> Self {
         Self {
             screen: Screen::Home,
@@ -50,19 +71,45 @@ impl State {
         }
     }
 
+    /// The screen currently shown.
     pub fn screen(&self) -> Screen {
         self.screen
     }
 
+    /// The [`MenuItem`] currently selected.
     pub fn selected(&self) -> MenuItem {
         self.selected
     }
 
-    pub fn quit(&self) -> bool {
+    /// Whether the app should quit.
+    pub fn should_quit(&self) -> bool {
         self.quit
     }
 }
 
+impl Default for State {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Applies an action to the app state.
+///
+/// This is the single place where state transitions happen. It does no I/O
+/// and only mutates [`State`].
+///
+/// [`Action::Back`] leaves [`Screen::Play`] for [`Screen::Home`], but quits
+/// when already on [`Screen::Home`].
+///
+/// # Examples
+///
+/// ```
+/// use situation_puzzle_tui::app::{Action, Screen, State, update};
+///
+/// let mut state = State::new();
+/// update(&mut state, Action::Select);
+/// assert_eq!(state.screen(), Screen::Play);
+/// ```
 pub fn update(state: &mut State, action: Action) {
     match action {
         Action::Quit => state.quit = true,
@@ -94,6 +141,7 @@ mod tests {
         let mut state = State::new();
         update(&mut state, Action::Select);
         assert_eq!(state.screen(), Screen::Play);
+        assert!(!state.should_quit());
     }
 
     #[test]
@@ -101,7 +149,7 @@ mod tests {
         let mut state = State::new();
         update(&mut state, Action::Next);
         update(&mut state, Action::Select);
-        assert!(state.quit());
+        assert!(state.should_quit());
     }
 
     #[test]
@@ -110,13 +158,14 @@ mod tests {
         update(&mut state, Action::Select);
         update(&mut state, Action::Back);
         assert_eq!(state.screen(), Screen::Home);
+        assert!(!state.should_quit());
     }
 
     #[test]
     fn back_on_home_quits() {
         let mut state = State::new();
         update(&mut state, Action::Back);
-        assert!(state.quit());
+        assert!(state.should_quit());
     }
 
     #[test]
