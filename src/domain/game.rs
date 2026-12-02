@@ -1,4 +1,5 @@
 //! Game sessions: recording turns and tracking how the game ended.
+
 use crate::domain::puzzle::Puzzle;
 
 /// The four answers the LLM may give to a question.

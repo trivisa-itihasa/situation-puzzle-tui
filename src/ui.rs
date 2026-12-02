@@ -1,4 +1,5 @@
 //! Rendering of the terminal UI.
+
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Layout},

@@ -3,6 +3,7 @@
 //! Logs go to a daily-rotated file under the platform data directory. Set
 //! `RUST_LOG` to change the level, for example
 //! `RUST_LOG=situation_puzzle_tui=debug`.
+
 use std::path::PathBuf;
 
 use directories::ProjectDirs;

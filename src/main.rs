@@ -1,4 +1,5 @@
 //! Entry point of the situation-puzzle-tui binary.
+
 fn main() {
     let _log_guard = match situation_puzzle_tui::logging::init() {
         Ok(guard) => guard,
