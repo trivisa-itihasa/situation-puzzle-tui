@@ -1,6 +1,6 @@
 //! Core library for situation-puzzle-tui.
 
-use crossterm::event::{self, Event, KeyCode, KeyEventKind};
+use crossterm::event::{self, Event};
 
 pub mod app;
 pub mod domain;
@@ -22,15 +22,18 @@ pub fn run() -> std::io::Result<()> {
 }
 
 fn run_loop(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()> {
+    let mut state = app::State::new();
     loop {
-        terminal.draw(ui::render)?;
+        terminal.draw(|frame| ui::render(frame, &state))?;
         if let Event::Key(key) = event::read()?
-            && key.kind == KeyEventKind::Press
-            && matches!(key.code, KeyCode::Char('q') | KeyCode::Esc)
+            && let Some(action) = app::keymap::to_action(state.screen(), key)
         {
-            tracing::info!("quitting");
+            app::update(&mut state, action);
+        }
+        if state.should_quit() {
             break;
         }
     }
+    tracing::info!("quitting");
     Ok(())
 }
