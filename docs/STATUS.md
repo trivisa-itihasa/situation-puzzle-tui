@@ -1,14 +1,14 @@
 # 進捗と引き継ぎ
 
-最終更新: 2026-11-30
-最終実装コミット: Phase 1 Step 2b まで（`git log -1` で確認）
-テスト: `cargo test` は 31 件 + doctest 1 件。clippy と fmt も通る。
+最終更新: 2026-12-03
+最終実装コミット: `364c576`（Phase 2 Step 1 まで。`git log -1` で確認）
+テスト: `cargo test` は 45 件 + doctest 2 件。clippy と fmt も通る。
 
 実装計画は `docs/PLAN.md`。このファイルは「今どこまで終わっていて、次に何をするか」を新しいセッションに引き継ぐためのもの。
 
 ## 現在のフェーズ
 
-**Phase 1（ドメイン）完了。** Phase 0（準備）、Step 1（`Puzzle`）、Step 2（`GameSession`）、Step 2b（`Verdict` と `Solved`）まで完了。次は Phase 2（TUI の骨組み）。
+**Phase 2（TUI の骨組み）Step 1 完了。** Phase 0（準備）、Phase 1（ドメイン）、Phase 2 Step 1（`app` の骨格、keymap、Home 画面、イベントループ）まで完了。次は Step 2（Play 画面とサンプル問題）。
 
 `PuzzleError::InvalidUrl` の追加、`PuzzleId` の UUID 化、Editor の URL 手入力は Phase 3 で実装する。決定は「Phase 1 で決めたこと」に残してある。
 
@@ -68,6 +68,47 @@
 - 単体テスト9件: 正解で `Solved`、`Close` / `Incorrect` で `Playing` のまま、再挑戦、`Solved` 後の質問・ギブアップ・再判定の拒否、履歴の保持
 - `cargo test` は 31 件 + doctest 1 件。clippy と fmt も通る
 
+## Phase 2 で完成したもの（Step 1: app と Home）
+
+- `src/app/mod.rs`
+  - `Screen`: `Home` / `Play`。データを持たない enum（Step 2 で見直す）
+  - `MenuItem`: `Play` / `Quit`
+  - `Action`: `Quit` / `Back` / `Next` / `Previous` / `Select`
+  - `State`: `screen` / `selected` / `quit` の private フィールド。`new` / `Default` / getter（`screen` / `selected` / `should_quit`）
+  - `update`: 唯一の遷移場所。IO なし。`Back` は Play から Home、Home では終了。`Select` は選択中の項目を起動する
+  - doc と doctest、単体テスト7件
+- `src/app/keymap.rs`
+  - `to_action(screen: Screen, key: KeyEvent) -> Option<Action>`
+  - `KeyEventKind::Press` 以外は `None`
+  - Ctrl+C は全画面で `Quit`、Esc は全画面で `Back`
+  - Home のみ `q`（Back）、`j` / `↓`（Next）、`k` / `↑`（Previous）、Enter（Select）
+  - Play では Esc と Ctrl+C だけ。Enter は Step 2 で質問送信に使うため、まだ割り当てていない
+  - 単体テスト7件
+- `src/ui.rs`
+  - `render(frame: &mut Frame, state: &State)`。`Screen` を網羅的に `match`
+  - Home: 枠、中央 20列の `List`（Play / Quit）、選択行を `reversed()`、フッター
+  - Play: 仮画面（枠とフッターのみ）
+  - `renders_home_screen` の 80×24 スナップショット
+- `src/lib.rs`
+  - `run_loop` が `State` を1つ持ち、描画 → キー入力 → keymap → update → `should_quit()` 判定
+  - イベントループは `lib.rs` に置いた（`app` から `ui` への依存を作らないため）
+  - 終了ログはループを抜けた後に1回
+- `Cargo.toml`: 新しい依存はなし。`tokio` は Step 3 で追加する
+- `cargo test` は 45 件 + doctest 2 件。clippy と fmt も通る
+
+## Phase 2 Step 1 で決めたこと
+
+- `update` は `State` のメソッドや trait にせず、`app::update` の自由関数にした。`State` はデータ、`update` は reducer として分ける
+- `to_action` は `&State` ではなく `Screen` を受け取る。keymap は画面とキーだけで決まり、テストで State を組み立てなくて済む
+- `Action` は小さな fieldless enum なので `Copy` / `Eq`。`State` は将来 `PlayState` を持つので `Copy` にしない
+- `State::new` と `Default` を両方実装した（`new_without_default` 対策）
+- Home の `q` は `Quit` ではなく `Back`。`Back` が Home で終了するので、終了経路を `update` に集約できる
+- メニュー操作（`j` / `k` / 矢印 / Enter）は Home のみ。Play の Enter は Step 2 で質問送信に使う
+- イベントループは `lib.rs`。PLAN のモジュール構成では `app` がループを持つが、`app` が `ui` を呼ぶ逆向き依存になるため、composition root の `lib.rs` に残す。Effect を入れるときに再検討する
+- UI の `ListState` は描画ごとに作る。`app::State` には持たせない
+- Home のメニューは 80列で中央に 20列。`highlight_symbol("> ")` の2列を確保するため、幅は2より広くする
+- UI 文字列はまだ英語のハードコード。`i18n::Text` と `ui::theme` は Step 4 で扱う
+
 ## Phase 1 で決めたこと
 
 - 判定の名前: 質問への回答4種は `Answer`（Yes / No / Irrelevant / Partially）、最終解答の判定は `Verdict`（Correct / Close / Incorrect）。PLAN.md も同じ呼び方に更新済み
@@ -94,8 +135,10 @@
 | ファイル | 役割 |
 | --- | --- |
 | `src/main.rs` | ログ初期化と `run()` の呼び出し、失敗時の終了 |
-| `src/lib.rs` | `run()`、端末イベントループ、モジュール宣言 |
-| `src/ui.rs` | 起動画面の描画とスナップショットテスト |
+| `src/lib.rs` | `run()`、イベントループ、モジュール宣言 |
+| `src/app/mod.rs` | `Screen`・`MenuItem`・`Action`・`State`・`update` と状態遷移 |
+| `src/app/keymap.rs` | `KeyEvent` から `Action` への変換とテスト |
+| `src/ui.rs` | Home / Play の描画と Home のスナップショットテスト |
 | `src/logging.rs` | ファイルログの初期化と `LoggingError` |
 | `src/domain/mod.rs` | ドメイン層のモジュール宣言 |
 | `src/domain/puzzle.rs` | `PuzzleId`・`Language`・`Source`・`Puzzle`・`PuzzleError` と検証 |
@@ -104,8 +147,12 @@
 ## 決めたこと・注意点
 
 - コード中のコメントとドキュメントコメントは英語。`docs/` と `AGENTS.md` は日本語
-- UI 文字列はまだハードコード（`"Press q or Esc to quit"`）。Phase 2 で `i18n` の `Text` enum に移す
-- Ctrl+C は未対応。raw mode では SIGINT が無効なので、Phase 2 のキーマップで `KeyModifiers::CONTROL` + `Char('c')` を足す
+- UI 文字列はまだ英語のハードコード（Home のメニューとフッター）。`i18n::Text` と `ui::theme` は Step 4 で扱う
+- Ctrl+C は keymap で全画面 `Action::Quit` に対応済み。raw mode では SIGINT が無効なので必要
+- 終了判定は `State::should_quit()`。`quit` フィールドは private のまま
+- `ListState` は UI の描画ごとに作る。`app::State` には入れない
+- イベントループは `lib.rs`。`app` に移すと `app → ui` の依存が生まれるので、Effect を入れるときに置き場所を再検討する
+- `src/snapshots/situation_puzzle_tui__ui__tests__renders_start_screen.snap` はテスト名変更後に残った未使用ファイル。現行は `renders_home_screen.snap`。削除してよい
 - `main` のエラー表示は `Display` のみで、原因のチェーンは出ない。`color-eyre` 導入時にまとめて直す
 - ログは UTC 基準。JST では日付が前日になることがある
 - `cargo-insta` は未インストール。スナップショットの更新は `INSTA_UPDATE=always cargo test` で行う
@@ -131,20 +178,24 @@ cargo test
 cargo run
 ```
 
-`cargo run` は `q` か `Esc` で終了する。
+`cargo run` は Home で `q` / Esc、どの画面でも Ctrl+C で終了する。Home では `j` / `k` / 矢印で選択、Enter で決定する。Play は仮画面で、Esc で Home に戻る。
 
-## 次にやること（Phase 2）
+## 次にやること（Phase 2 Step 2）
 
-Phase 1 の項目はすべて完了したか、Phase 3 で実装すると決定済み。
+Step 1 は完了。次は Play 画面とサンプル問題。
 
-1. `app` モジュールを作る: `State`・`Action`・`Effect`・`update`
-2. イベントループを `lib.rs` から `app` に移す。キー入力を `Action` に変換し、`Effect` の結果を `Action` として戻す
-3. Phase 2 で `tokio` を追加し、`Effect` を `tokio::spawn` で実行して結果をチャネルで戻す
-4. ダミーの出題者を作る（少し待ってから決まった `Answer` を返す）
-5. Home と Play の画面、`i18n::Text`、`ui::theme` を作る
-6. Play 画面のスナップショットテスト（日本語の問題文を含む）
+1. Play の状態の形を決める。`Screen::Play(PlayState)` にするか、`State` に `play: Option<PlayState>` を持たせるか。
+   - 前者は Play なのにセッションがない状態を作れない。`Screen` が `Copy` でなくなるので、keymap の引数を `&Screen` にする必要がある
+   - 後者は keymap を変えずに済むが、Play と `None` の組み合わせを自分で守る必要がある
+2. ハードコードしたサンプル問題を用意し、Play を開いたときに `GameSession` を開始する
+3. 1行入力欄を作る（文字入力、Backspace、Enter で質問、Esc で戻る）
+4. ダミーの出題者を入れる。まずは同期で固定の `Answer` を返し、Step 3 で `Effect` + `tokio` に置き換える
+5. 質問と回答の履歴、ギブアップと真相の表示
+6. Play 画面のスナップショット（日本語の問題文は Step 4 か Phase 2 の終わりで追加）
 
 完了の目安: ハードコードした1問をダミーの回答で最後まで遊べ、Play 画面のスナップショットがある。
+
+ヒントと最終解答の判定は Phase 5。Step 2 では質問とギブアップまでを動かす。
 
 ## 未決事項
 
@@ -156,8 +207,9 @@ Phase 1 の未決事項はすべて解消した。
 - 手入力 URL: 出典表示用に許可。取得はしない（Phase 3）
 - `GameSession` の所有: `Puzzle` を所有する（呼び出し側が clone して渡す）
 
-Phase 2 で決めることは `docs/PLAN.md` の「未決事項」と、実装中に相談する。主なものは次のとおり。
+Phase 2 Step 1 の未決事項は解消した。Step 2 で決めることは `docs/PLAN.md` の「未決事項」と、実装中に相談する。主なものは次のとおり。
 
-- `Effect` の実行に `tokio` を入れるタイミング（Phase 2 で追加する予定）
-- 画面遷移を表す `Screen` enum の形
-- `i18n::Text` の最初の文字列セット
+- `Screen` の形（`Screen::Play(PlayState)` か `State.play: Option<PlayState>` か）
+- Play の入力キー（文字、Backspace、Enter、Esc）を `Action` にどう載せるか
+- ダミー回答の遅延を同期で模擬するか、Step 3 で `tokio` を入れるか
+- `i18n::Text` と `ui::theme` の適用タイミング（Step 4 / Phase 8）

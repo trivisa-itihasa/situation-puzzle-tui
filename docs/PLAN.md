@@ -1,6 +1,6 @@
 # situation-puzzle-tui 実装計画書
 
-最終更新: 2026-11-30
+最終更新: 2026-12-03
 
 ## 概要とゴール
 
@@ -81,7 +81,7 @@ Discover の候補一覧と「生成してすぐ遊ぶ」では真相を隠し�
 flowchart TD
     ui["ui<br/>描画のみ。State を読むだけで IO はしない"]
     i18n["i18n<br/>UI の文字列"]
-    app["app<br/>State・Action・update・Effect・イベントループ"]
+    app["app<br/>State・Action・update・Effect"]
     services["services<br/>出題・判定・生成・Web 取得の手順"]
     subgraph adapters["外部とやりとりする層（ratatui を知らない）"]
         llm["llm<br/>API・解析"]
@@ -102,6 +102,8 @@ flowchart TD
 
 矢印は「使う側 → 使われる側」。ui と app は domain の型を直接使ってもよいが、domain から上の層への依存は作らない。
 
+イベントループは composition root である `lib.rs` に置き、`ui::render` と `app::update` をつなぐ。`app` に置くと `app → ui` の依存が生まれるため。
+
 ### モジュール構成
 
 ```text
@@ -112,7 +114,7 @@ situation-puzzle-tui/
 ├── src/
 │   ├── main.rs           起動と終了の処理だけ
 │   ├── lib.rs
-│   ├── app/              State・Action・update・Effect・イベントループ
+│   ├── app/              State・Action・update・Effect（ループは lib.rs）
 │   ├── ui/               描画のみ（theme.rs、widgets/、screens/）
 │   ├── i18n/             UI の文字列
 │   ├── domain/           問題とゲーム進行（puzzle.rs、game.rs）
@@ -151,6 +153,8 @@ loop {
     if state.should_quit() { break; }
 }
 ```
+
+このループは現在 `lib.rs` に置いている。`app` に移すと `app → ui` の依存が生まれるので、Effect を入れるときに必要なら `runtime` モジュールを検討する。
 
 ### LLM 層
 
@@ -247,6 +251,8 @@ edition 2024 でプロジェクトを作り、`lib.rs` と `main.rs` に分け�
 
 State・Action・update・Effect とイベントループを作り、Home と Play の画面、theme、`Text` enum による UI 文字列、1行入力欄を用意する。出題者は少し待ってから決まった回答を返すダミーにして、非同期の流れを先に練習する。
 
+2026-12-03 追記: Step 1（`State` / `Action` / `update` / keymap、Home 画面、イベントループ）まで実装済み。イベントループは `lib.rs` に置いた。詳細は `docs/STATUS.md`。
+
 完了の目安: ハードコードした1問をダミーの回答で最後まで遊べ、Play 画面のスナップショットテストがある。
 
 ### Phase 3: 保存と手動作成
@@ -326,6 +332,8 @@ CI（GitHub Actions など）では `cargo fmt --check`、`cargo clippy --all-ta
 - [ ] ヒントを問題に事前に用意するか、LLM にその場で作らせるか（Phase 5）
 - [ ] 真相の要素をいくつ見つけたかを進捗として表示するか（Phase 5）
 - [ ] 遊んだ履歴（セッション）を保存して、途中から再開できるようにするか（Phase 3 以降）
+- [ ] Play の状態を `Screen::Play(PlayState)` に持たせるか、`State.play: Option<PlayState>` にするか（Phase 2 Step 2）
+- [ ] Play の文字入力・Backspace・Enter を `Action` にどう載せるか（Phase 2 Step 2）
 - [ ] テーマの配色と、色数の少ない端末への対応（Phase 2、Phase 8）
 - [ ] 複数行入力に tui-textarea を使うか、自作するか（Phase 3）
 
