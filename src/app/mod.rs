@@ -1,5 +1,7 @@
 //! Application state, actions, and the state transition function.
 
+pub mod keymap;
+
 /// A screen the app can show.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Screen {
