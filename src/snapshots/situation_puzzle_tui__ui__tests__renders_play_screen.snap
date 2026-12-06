@@ -2,7 +2,10 @@
 source: src/ui.rs
 expression: terminal.backend()
 ---
-"┌ situation-puzzle-tui ────────────────────────────────────────────────────────┐"
+"┌ Play ────────────────────────────────────────────────────────────────────────┐"
+"│The Glass of Water                                                            │"
+"│                                                                              │"
+"│A man asks for water. The bartender points a gun at him.                      │"
 "│                                                                              │"
 "│                                                                              │"
 "│                                                                              │"
@@ -13,8 +16,6 @@ expression: terminal.backend()
 "│                                                                              │"
 "│                                                                              │"
 "│                                                                              │"
-"│                             > Play                                           │"
-"│                               Quit                                           │"
 "│                                                                              │"
 "│                                                                              │"
 "│                                                                              │"
@@ -23,6 +24,5 @@ expression: terminal.backend()
 "│                                                                              │"
 "│                                                                              │"
 "│                                                                              │"
-"│                                                                              │"
-"│                    j/k or ↑/↓ move · Enter select · q quit                   │"
+"│                            Esc back · Ctrl+C quit                            │"
 "└──────────────────────────────────────────────────────────────────────────────┘"

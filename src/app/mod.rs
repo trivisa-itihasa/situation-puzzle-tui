@@ -1,14 +1,17 @@
 //! Application state, actions, and the state transition function.
 
 pub mod keymap;
+pub mod play;
+
+use self::play::{PlayState, sample_puzzle};
 
 /// A screen the app can show.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug)]
 pub enum Screen {
     /// The Home menu.
     Home,
     /// The puzzle play screen.
-    Play,
+    Play(Box<PlayState>),
 }
 
 /// An entry in the Home menu.
@@ -56,7 +59,7 @@ pub enum Action {
 }
 
 /// The state the UI renders and `update` mutates.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct State {
     screen: Screen,
     selected: MenuItem,
@@ -74,8 +77,8 @@ impl State {
     }
 
     /// The screen currently shown.
-    pub fn screen(&self) -> Screen {
-        self.screen
+    pub fn screen(&self) -> &Screen {
+        &self.screen
     }
 
     /// The [`MenuItem`] currently selected.
@@ -110,39 +113,64 @@ impl Default for State {
 ///
 /// let mut state = State::new();
 /// update(&mut state, Action::Select);
-/// assert_eq!(state.screen(), Screen::Play);
+/// assert!(matches!(state.screen(), Screen::Play(_)));
 /// ```
 pub fn update(state: &mut State, action: Action) {
     match action {
         Action::Quit => state.quit = true,
-        Action::Back => match state.screen {
+        Action::Back => match &state.screen {
             Screen::Home => state.quit = true,
-            Screen::Play => state.screen = Screen::Home,
+            Screen::Play(_) => state.screen = Screen::Home,
         },
-        Action::Next => state.selected = state.selected.next(),
-        Action::Previous => state.selected = state.selected.previous(),
-        Action::Select => match state.selected {
-            MenuItem::Play => state.screen = Screen::Play,
-            MenuItem::Quit => state.quit = true,
-        },
+        Action::Next => {
+            if matches!(state.screen, Screen::Home) {
+                state.selected = state.selected.next();
+            }
+        }
+        Action::Previous => {
+            if matches!(state.screen, Screen::Home) {
+                state.selected = state.selected.previous();
+            }
+        }
+        Action::Select => {
+            if matches!(state.screen, Screen::Home) {
+                match state.selected {
+                    MenuItem::Play => {
+                        state.screen = Screen::Play(Box::new(PlayState::new(sample_puzzle())));
+                    }
+                    MenuItem::Quit => state.quit = true,
+                }
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::game::GameStatus;
+
+    fn play(state: &State) -> &PlayState {
+        match state.screen() {
+            Screen::Play(play) => play,
+            Screen::Home => panic!("expected the Play screen"),
+        }
+    }
 
     #[test]
     fn new_state_starts_on_home() {
         let state = State::new();
-        assert_eq!(state.screen(), Screen::Home);
+        assert!(matches!(state.screen(), Screen::Home));
     }
 
     #[test]
-    fn selecting_play_opens_play_screen() {
+    fn selecting_play_starts_a_session() {
         let mut state = State::new();
         update(&mut state, Action::Select);
-        assert_eq!(state.screen(), Screen::Play);
+
+        let play = play(&state);
+        assert_eq!(play.session().status(), GameStatus::Playing);
+        assert!(play.session().turns().is_empty(), "no turns yet");
         assert!(!state.should_quit());
     }
 
@@ -159,7 +187,7 @@ mod tests {
         let mut state = State::new();
         update(&mut state, Action::Select);
         update(&mut state, Action::Back);
-        assert_eq!(state.screen(), Screen::Home);
+        assert!(matches!(state.screen(), Screen::Home));
         assert!(!state.should_quit());
     }
 
@@ -185,6 +213,33 @@ mod tests {
         update(&mut state, Action::Previous);
         assert_eq!(state.selected(), MenuItem::Quit);
         update(&mut state, Action::Previous);
+        assert_eq!(state.selected(), MenuItem::Play);
+    }
+
+    #[test]
+    fn reopening_play_after_back_starts_a_fresh_session() {
+        let mut state = State::new();
+        update(&mut state, Action::Select);
+        update(&mut state, Action::Back);
+        update(&mut state, Action::Select);
+
+        assert!(play(&state).session().turns().is_empty(), "no turns yet");
+    }
+
+    #[test]
+    fn quit_action_quits_from_play_screen() {
+        let mut state = State::new();
+        update(&mut state, Action::Select);
+        update(&mut state, Action::Quit);
+        assert!(state.should_quit());
+    }
+
+    #[test]
+    fn menu_actions_are_ignored_on_play_screen() {
+        let mut state = State::new();
+        update(&mut state, Action::Select);
+        update(&mut state, Action::Next);
+        assert!(matches!(state.screen(), Screen::Play(_)));
         assert_eq!(state.selected(), MenuItem::Play);
     }
 }

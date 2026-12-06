@@ -1,0 +1,75 @@
+//! State for the Play screen.
+
+use crate::domain::{
+    game::GameSession,
+    puzzle::{Language, Puzzle, PuzzleId, Source},
+};
+
+/// Everything the Play screen needs to render and handle keys.
+#[derive(Debug)]
+pub struct PlayState {
+    session: GameSession,
+    input: String,
+}
+
+impl PlayState {
+    /// Starts a new session for `puzzle` with an empty input line.
+    pub fn new(puzzle: Puzzle) -> Self {
+        Self {
+            session: GameSession::new(puzzle),
+            input: String::new(),
+        }
+    }
+
+    /// The running game session.
+    pub fn session(&self) -> &GameSession {
+        &self.session
+    }
+
+    /// The input from the player.
+    pub fn input(&self) -> &str {
+        &self.input
+    }
+}
+
+/// A sample puzzle of "The Glass of Water".
+///
+/// # Panics
+///
+/// Panics if a hard-coded sample field is blank.
+pub fn sample_puzzle() -> Puzzle {
+    let hints = vec![
+        "The man was not thirsty.".to_owned(),
+        "The bartender didn't try to kill him.".to_owned(),
+        "The bartender tried to surprise him.".to_owned(),
+    ];
+    Puzzle::new(
+        PuzzleId::new("p1"),
+        "The Glass of Water".to_owned(),
+        "A man asks for water. The bartender points a gun at him.".to_owned(),
+        "He had hiccups.".to_owned(),
+        hints,
+        Language::English,
+        Source::Manual,
+    )
+    .expect("valid puzzle")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::game::GameStatus;
+
+    #[test]
+    fn new_play_state_starts_a_playing_session() {
+        let play = PlayState::new(sample_puzzle());
+        assert_eq!(play.session().status(), GameStatus::Playing);
+        assert!(play.session().turns().is_empty(), "no turns yet");
+    }
+
+    #[test]
+    fn new_play_state_starts_with_an_empty_input() {
+        let play = PlayState::new(sample_puzzle());
+        assert_eq!(play.input(), "");
+    }
+}
