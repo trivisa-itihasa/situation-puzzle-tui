@@ -146,11 +146,12 @@ RUST_LOG=debug cargo run    # ログはログファイルに出る
 
 <!-- オーナーが更新する -->
 
-- 現在のフェーズ: Phase 1（ドメイン）完了。次は Phase 2（TUI の骨組み）
-- 直近の目標: `app` の `State`・`Action`・`update`・`Effect` とイベントループを作り、Home と Play をダミーの出題者で動かす
+- 現在のフェーズ: Phase 2（TUI の骨組み）Step 2a 完了。次は Step 2b（1行入力欄）
+- 直近の目標: `Action::Input` / `Backspace` と Play の入力欄を作り、文字入力と Backspace を動かす
 - 困っていること: なし
-- 引き継ぎ: `docs/STATUS.md` に Phase 0〜Phase 1 の完了内容と決定（`Verdict`、UUID、手入力 URL、`PuzzleError`）をまとめてある
+- 引き継ぎ: `docs/STATUS.md` に Phase 0〜Phase 2 Step 2a の完了内容と決定（`Verdict`、UUID、`Screen::Play(Box<PlayState>)`、`&Screen`）をまとめてある
 - 決定: 問題 ID は UUID（Phase 3 で実装）。Editor の URL 手入力は出典表示用に許可し、`PuzzleError::InvalidUrl` を Phase 3 で追加する。今の `PuzzleError` は3つのまま
+- 決定: Play の状態は `Screen::Play(Box<PlayState>)`。`State` は `PartialEq` を持たず、テストは `matches!` を使う
 
 ## 返答のスタイル
 

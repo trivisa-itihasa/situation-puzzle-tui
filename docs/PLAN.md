@@ -253,6 +253,8 @@ State・Action・update・Effect とイベントループを作り、Home と Pl
 
 2026-12-03 追記: Step 1（`State` / `Action` / `update` / keymap、Home 画面、イベントループ）まで実装済み。イベントループは `lib.rs` に置いた。詳細は `docs/STATUS.md`。
 
+2026-12-07 追記: Step 2a（`Screen::Play(Box<PlayState>)`、`PlayState`、サンプル問題、Play 画面の描画）まで実装済み。`Screen` は `PartialEq` を持たず、`State::screen()` は `&Screen` を返す。詳細は `docs/STATUS.md`。
+
 完了の目安: ハードコードした1問をダミーの回答で最後まで遊べ、Play 画面のスナップショットテストがある。
 
 ### Phase 3: 保存と手動作成
@@ -332,8 +334,10 @@ CI（GitHub Actions など）では `cargo fmt --check`、`cargo clippy --all-ta
 - [ ] ヒントを問題に事前に用意するか、LLM にその場で作らせるか（Phase 5）
 - [ ] 真相の要素をいくつ見つけたかを進捗として表示するか（Phase 5）
 - [ ] 遊んだ履歴（セッション）を保存して、途中から再開できるようにするか（Phase 3 以降）
-- [ ] Play の状態を `Screen::Play(PlayState)` に持たせるか、`State.play: Option<PlayState>` にするか（Phase 2 Step 2）
-- [ ] Play の文字入力・Backspace・Enter を `Action` にどう載せるか（Phase 2 Step 2）
+- [x] Play の状態を `Screen::Play(PlayState)` に持たせるか、`State.play: Option<PlayState>` にするか（Phase 2 Step 2）→ `Screen::Play(Box<PlayState>)` に決定（2026-12-07。`Box` は `clippy::large_enum_variant` 対策）
+- [ ] Play の文字入力・Backspace・Enter を `Action` にどう載せるか（Phase 2 Step 2b）
+- [ ] keymap が `&Screen` のままか、`ScreenKind` を導入するか（Phase 2 Step 2b）
+- [ ] Play の `format!` を毎フレーム呼ぶのを避けるか（Phase 2、今は問題なし）
 - [ ] テーマの配色と、色数の少ない端末への対応（Phase 2、Phase 8）
 - [ ] 複数行入力に tui-textarea を使うか、自作するか（Phase 3）
 

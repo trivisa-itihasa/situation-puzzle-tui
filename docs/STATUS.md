@@ -1,14 +1,14 @@
 # 進捗と引き継ぎ
 
-最終更新: 2026-12-03
-最終実装コミット: `364c576`（Phase 2 Step 1 まで。`git log -1` で確認）
-テスト: `cargo test` は 45 件 + doctest 2 件。clippy と fmt も通る。
+最終更新: 2026-12-07
+最終実装コミット: `23d66d5`（Phase 2 Step 2a のコード。`git log --oneline` で確認）
+テスト: `cargo test` は 51 件 + doctest 2 件。clippy、fmt、`cargo doc` も通る。
 
 実装計画は `docs/PLAN.md`。このファイルは「今どこまで終わっていて、次に何をするか」を新しいセッションに引き継ぐためのもの。
 
 ## 現在のフェーズ
 
-**Phase 2（TUI の骨組み）Step 1 完了。** Phase 0（準備）、Phase 1（ドメイン）、Phase 2 Step 1（`app` の骨格、keymap、Home 画面、イベントループ）まで完了。次は Step 2（Play 画面とサンプル問題）。
+**Phase 2（TUI の骨組み）Step 2a 完了。** Phase 0（準備）、Phase 1（ドメイン）、Phase 2 Step 1（`app` の骨格、keymap、Home 画面、イベントループ）、Step 2a（`PlayState`、サンプル問題、Play 画面の描画）まで完了。次は Step 2b（1行入力欄）。
 
 `PuzzleError::InvalidUrl` の追加、`PuzzleId` の UUID 化、Editor の URL 手入力は Phase 3 で実装する。決定は「Phase 1 で決めたこと」に残してある。
 
@@ -71,7 +71,7 @@
 ## Phase 2 で完成したもの（Step 1: app と Home）
 
 - `src/app/mod.rs`
-  - `Screen`: `Home` / `Play`。データを持たない enum（Step 2 で見直す）
+  - `Screen`: `Home` / `Play`。データを持たない enum（Step 2a で `Play(Box<PlayState>)` に変更）
   - `MenuItem`: `Play` / `Quit`
   - `Action`: `Quit` / `Back` / `Next` / `Previous` / `Select`
   - `State`: `screen` / `selected` / `quit` の private フィールド。`new` / `Default` / getter（`screen` / `selected` / `should_quit`）
@@ -82,7 +82,7 @@
   - `KeyEventKind::Press` 以外は `None`
   - Ctrl+C は全画面で `Quit`、Esc は全画面で `Back`
   - Home のみ `q`（Back）、`j` / `↓`（Next）、`k` / `↑`（Previous）、Enter（Select）
-  - Play では Esc と Ctrl+C だけ。Enter は Step 2 で質問送信に使うため、まだ割り当てていない
+  - Play では Esc と Ctrl+C だけ。Enter は 2c で質問送信に使うため、まだ割り当てていない
   - 単体テスト7件
 - `src/ui.rs`
   - `render(frame: &mut Frame, state: &State)`。`Screen` を網羅的に `match`
@@ -103,11 +103,42 @@
 - `Action` は小さな fieldless enum なので `Copy` / `Eq`。`State` は将来 `PlayState` を持つので `Copy` にしない
 - `State::new` と `Default` を両方実装した（`new_without_default` 対策）
 - Home の `q` は `Quit` ではなく `Back`。`Back` が Home で終了するので、終了経路を `update` に集約できる
-- メニュー操作（`j` / `k` / 矢印 / Enter）は Home のみ。Play の Enter は Step 2 で質問送信に使う
+- メニュー操作（`j` / `k` / 矢印 / Enter）は Home のみ。Play の Enter は 2c で質問送信に使う
 - イベントループは `lib.rs`。PLAN のモジュール構成では `app` がループを持つが、`app` が `ui` を呼ぶ逆向き依存になるため、composition root の `lib.rs` に残す。Effect を入れるときに再検討する
 - UI の `ListState` は描画ごとに作る。`app::State` には持たせない
 - Home のメニューは 80列で中央に 20列。`highlight_symbol("> ")` の2列を確保するため、幅は2より広くする
 - UI 文字列はまだ英語のハードコード。`i18n::Text` と `ui::theme` は Step 4 で扱う
+
+## Phase 2 で完成したもの（Step 2a: PlayState と Play 画面）
+
+- `src/app/play.rs`（新規）
+  - `PlayState`: `GameSession` と `input: String` を持つ private フィールド。`new(puzzle)` / `session()` / `input()`
+  - `sample_puzzle()`: 「The Glass of Water」をハードコード。`Puzzle::new` が失敗したら panic することを `# Panics` に明記
+- `src/app/mod.rs`
+  - `Screen::Play(Box<PlayState>)`。`Screen` から `Copy` / `PartialEq` を外した（`Debug` のみ）
+  - `State::screen()` が `&Screen` を返す
+  - `update` の `Select` で `PlayState::new(sample_puzzle())` を開始し、`Back` で `Screen::Home` に戻して `PlayState` を drop する
+  - `Next` / `Previous` / `Select` は `Screen::Home` のときだけ動くようにガードした
+  - doctest は `matches!(state.screen(), Screen::Play(_))`
+- `src/app/keymap.rs`
+  - `to_action(screen: &Screen, key: KeyEvent)`。パターンは `(&Screen::Home, ...)`
+  - Play では Esc と Ctrl+C だけ。Enter はまだ割り当てていない
+- `src/ui.rs`
+  - Play: 枠、タイトル、シナリオを `Paragraph` + `Wrap { trim: true }` で表示。フッターは `Esc back · Ctrl+C quit`
+  - 枠を描く `frame.render_widget(block, frame.area())` が抜けていて、スナップショットで発見して直した
+- テスト: 51 件 + doctest 2 件。追加は `PlayState` 2件、`update` 3件（再入場、Play 中の Quit、メニュー操作の無視）、`renders_play_screen`
+- 未使用の `renders_start_screen.snap` を削除
+
+## Phase 2 Step 2a で決めたこと
+
+- Play のデータは `State` の別フィールドではなく `Screen::Play` に持たせた。Play なのにセッションがない状態を型で作れない
+- `Screen::Play` は `Box<PlayState>`。`clippy::large_enum_variant` 対策。パターンでは `&Box<PlayState>` が deref されるので、`render_play(frame, play)` はそのまま渡せる
+- `State` の `PartialEq` は外した。テストは `matches!` で書く。`State` 全体の等価性を公開 API にしない
+- `screen()` は `&Screen` を返す。`Copy` でないので値では返せず、`clone()` は毎フレーム深いコピーになるため
+- `update` のメニュー操作は Home 限定にした。keymap に依存せず `update` 単体で安全にするため
+- keymap は `&Screen` を受け取る。`Screen` がデータを持っても、keymap は画面の種類しか見ない
+- `sample_puzzle()` は `app::play` に置いた。Phase 3 でリポジトリから問題を取るようになったら差し替える
+- Play 画面はタイトルと問題文だけ。入力欄・履歴・ギブアップは 2b / 2c
 
 ## Phase 1 で決めたこと
 
@@ -138,7 +169,8 @@
 | `src/lib.rs` | `run()`、イベントループ、モジュール宣言 |
 | `src/app/mod.rs` | `Screen`・`MenuItem`・`Action`・`State`・`update` と状態遷移 |
 | `src/app/keymap.rs` | `KeyEvent` から `Action` への変換とテスト |
-| `src/ui.rs` | Home / Play の描画と Home のスナップショットテスト |
+| `src/app/play.rs` | `PlayState`・サンプル問題と Play の状態 |
+| `src/ui.rs` | Home / Play の描画とスナップショットテスト |
 | `src/logging.rs` | ファイルログの初期化と `LoggingError` |
 | `src/domain/mod.rs` | ドメイン層のモジュール宣言 |
 | `src/domain/puzzle.rs` | `PuzzleId`・`Language`・`Source`・`Puzzle`・`PuzzleError` と検証 |
@@ -147,12 +179,19 @@
 ## 決めたこと・注意点
 
 - コード中のコメントとドキュメントコメントは英語。`docs/` と `AGENTS.md` は日本語
-- UI 文字列はまだ英語のハードコード（Home のメニューとフッター）。`i18n::Text` と `ui::theme` は Step 4 で扱う
+- UI 文字列はまだ英語のハードコード（Home と Play）。`i18n::Text` と `ui::theme` は Step 4 で扱う
 - Ctrl+C は keymap で全画面 `Action::Quit` に対応済み。raw mode では SIGINT が無効なので必要
 - 終了判定は `State::should_quit()`。`quit` フィールドは private のまま
 - `ListState` は UI の描画ごとに作る。`app::State` には入れない
 - イベントループは `lib.rs`。`app` に移すと `app → ui` の依存が生まれるので、Effect を入れるときに置き場所を再検討する
-- `src/snapshots/situation_puzzle_tui__ui__tests__renders_start_screen.snap` はテスト名変更後に残った未使用ファイル。現行は `renders_home_screen.snap`。削除してよい
+- 未使用だった `renders_start_screen.snap` は削除した。現行は `renders_home_screen.snap` と `renders_play_screen.snap`
+- `Screen` は `Box<PlayState>` を持つ。`State` のサイズは小さく、パターンでは deref される
+- `State` と `Screen` は `PartialEq` を持たない。画面の判定は `matches!` を使う
+- `State::screen()` は `&Screen` を返す。`update` では `match &state.screen` と代入を同じ arm に書ける（NLL が効く）
+- `update` の `Next` / `Previous` / `Select` は Home 限定。Play では無視される（`menu_actions_are_ignored_on_play_screen`）
+- Play の枠は `frame.render_widget(block, frame.area())` を忘れると消える。`INSTA_UPDATE=always` の後は `.snap` を必ず読む
+- Play のフッターはまだ Enter を案内していない（2c）。`PlayState.input` もまだ UI に出ない
+- `sample_puzzle` は `Puzzle::new(...).expect(...)`。リテラルが空でないことを `# Panics` に書いた
 - `main` のエラー表示は `Display` のみで、原因のチェーンは出ない。`color-eyre` 導入時にまとめて直す
 - ログは UTC 基準。JST では日付が前日になることがある
 - `cargo-insta` は未インストール。スナップショットの更新は `INSTA_UPDATE=always cargo test` で行う
@@ -175,27 +214,33 @@
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
+cargo doc
 cargo run
 ```
 
-`cargo run` は Home で `q` / Esc、どの画面でも Ctrl+C で終了する。Home では `j` / `k` / 矢印で選択、Enter で決定する。Play は仮画面で、Esc で Home に戻る。
+`cargo run` は Home で `q` / Esc、どの画面でも Ctrl+C で終了する。Home では `j` / `k` / 矢印で選択、Enter で決定する。Play はタイトルと問題文を表示し、Esc で Home に戻る。入力欄は 2b で追加する。
 
-## 次にやること（Phase 2 Step 2）
+## 次にやること（Phase 2 Step 2b）
 
-Step 1 は完了。次は Play 画面とサンプル問題。
+Step 2a は完了。次は Play の1行入力欄。
 
-1. Play の状態の形を決める。`Screen::Play(PlayState)` にするか、`State` に `play: Option<PlayState>` を持たせるか。
-   - 前者は Play なのにセッションがない状態を作れない。`Screen` が `Copy` でなくなるので、keymap の引数を `&Screen` にする必要がある
-   - 後者は keymap を変えずに済むが、Play と `None` の組み合わせを自分で守る必要がある
-2. ハードコードしたサンプル問題を用意し、Play を開いたときに `GameSession` を開始する
-3. 1行入力欄を作る（文字入力、Backspace、Enter で質問、Esc で戻る）
-4. ダミーの出題者を入れる。まずは同期で固定の `Answer` を返し、Step 3 で `Effect` + `tokio` に置き換える
-5. 質問と回答の履歴、ギブアップと真相の表示
-6. Play 画面のスナップショット（日本語の問題文は Step 4 か Phase 2 の終わりで追加）
+1. `Action` に `Input(char)` と `Backspace` を足す（`Submit` は 2c で）
+2. keymap: Play では Ctrl / Alt なしの文字を `Input`、Backspace を `Backspace` にする。`q` は Play では `Input('q')` になる。Esc / Ctrl+C は今のまま
+3. `PlayState` に `push_char(char)` と `backspace()` を足す。空のときの Backspace は何もしない
+4. `update`: `Screen::Play(play)` のときだけ入力を編集する。Home では無視
+5. `ui`: 入力行とカーソルを描く。カーソル位置の幅は `unicode-width` で計算する（`len()` や `chars().count()` を使わない）。`Cargo.toml` への `unicode-width` 追加はオーナーが行う
+6. テスト: 文字の追加、Backspace、空で Backspace、Home では無視、入力行のスナップショット
 
-完了の目安: ハードコードした1問をダミーの回答で最後まで遊べ、Play 画面のスナップショットがある。
+完了の目安: Play で文字が打てて Backspace で消せて、Esc で Home に戻れる。
 
-ヒントと最終解答の判定は Phase 5。Step 2 では質問とギブアップまでを動かす。
+Enter での質問送信、ダミー回答、履歴、ギブアップは 2c。`Effect` と `tokio` は Step 3。ヒントと最終解答の判定は Phase 5。
+
+## 残っている小さな改善（任意）
+
+- `sample_puzzle()` の doc を「Play 画面で使うサンプル問題」に、`expect` のメッセージを「sample puzzle fields are non-blank」にする
+- keymap のテストが毎回 `PlayState` を作るので、`ScreenKind` を導入すると軽くなる（2b でテストが増えてから判断）
+- Play の `format!` は描画のたびに `String` を確保する。気になるなら `Line` を2本並べる形にする
+- 日本語の問題文を含む Play のスナップショット（Step 4 か Phase 2 の終わり）
 
 ## 未決事項
 
@@ -207,9 +252,10 @@ Phase 1 の未決事項はすべて解消した。
 - 手入力 URL: 出典表示用に許可。取得はしない（Phase 3）
 - `GameSession` の所有: `Puzzle` を所有する（呼び出し側が clone して渡す）
 
-Phase 2 Step 1 の未決事項は解消した。Step 2 で決めることは `docs/PLAN.md` の「未決事項」と、実装中に相談する。主なものは次のとおり。
+Phase 2 Step 1 と Step 2a の未決事項は解消した。2b 以降で決めることは `docs/PLAN.md` の「未決事項」と、実装中に相談する。主なものは次のとおり。
 
-- `Screen` の形（`Screen::Play(PlayState)` か `State.play: Option<PlayState>` か）
-- Play の入力キー（文字、Backspace、Enter、Esc）を `Action` にどう載せるか
-- ダミー回答の遅延を同期で模擬するか、Step 3 で `tokio` を入れるか
+- Play の文字入力・Backspace・Enter を `Action` にどう載せるか（2b）
+- ダミー回答を同期で返すか、Step 3 で `tokio` を入れるか
 - `i18n::Text` と `ui::theme` の適用タイミング（Step 4 / Phase 8）
+- keymap が `&Screen` を受け取る形を続けるか、`ScreenKind` を導入するか（2b でテストが増えてから判断）
+- Play の `format!` を毎フレーム呼ぶのを避けるか（今は問題なし）
