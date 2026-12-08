@@ -4,6 +4,7 @@ use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Layout},
     style::Style,
+    text::{Line, Text},
     widgets::{Block, List, ListState, Paragraph, Wrap},
 };
 
@@ -62,7 +63,11 @@ fn render_play(frame: &mut Frame, play: &PlayState) {
     frame.render_widget(block, frame.area());
 
     let puzzle = play.session().puzzle();
-    let text = format!("{}\n\n{}", puzzle.title(), puzzle.scenario());
+    let text = Text::from(vec![
+        Line::from(puzzle.title()),
+        Line::from(""),
+        Line::from(puzzle.scenario()),
+    ]);
 
     let [body, footer] =
         Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(inner);

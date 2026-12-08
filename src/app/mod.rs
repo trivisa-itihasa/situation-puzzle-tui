@@ -14,6 +14,26 @@ pub enum Screen {
     Play(Box<PlayState>),
 }
 
+/// The kind of a screen, without the data it holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScreenKind {
+    /// The Home menu.
+    Home,
+    /// The puzzle play screen.
+    Play,
+}
+
+impl Screen {
+    /// The kind of this screen, ignoring any data it holds.
+    #[must_use]
+    pub fn kind(&self) -> ScreenKind {
+        match self {
+            Self::Home => ScreenKind::Home,
+            Self::Play(_) => ScreenKind::Play,
+        }
+    }
+}
+
 /// An entry in the Home menu.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum MenuItem {
@@ -241,5 +261,13 @@ mod tests {
         update(&mut state, Action::Next);
         assert!(matches!(state.screen(), Screen::Play(_)));
         assert_eq!(state.selected(), MenuItem::Play);
+    }
+
+    #[test]
+    fn screen_kind_reports_the_screen() {
+        let mut state = State::new();
+        assert_eq!(state.screen().kind(), ScreenKind::Home);
+        update(&mut state, Action::Select);
+        assert_eq!(state.screen().kind(), ScreenKind::Play);
     }
 }

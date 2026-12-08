@@ -32,7 +32,7 @@ impl PlayState {
     }
 }
 
-/// A sample puzzle of "The Glass of Water".
+/// A sample puzzle used by the Play screen.
 ///
 /// # Panics
 ///
@@ -52,7 +52,7 @@ pub fn sample_puzzle() -> Puzzle {
         Language::English,
         Source::Manual,
     )
-    .expect("valid puzzle")
+    .expect("sample puzzle fields are non-blank")
 }
 
 #[cfg(test)]

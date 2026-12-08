@@ -26,7 +26,7 @@ fn run_loop(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()> {
     loop {
         terminal.draw(|frame| ui::render(frame, &state))?;
         if let Event::Key(key) = event::read()?
-            && let Some(action) = app::keymap::to_action(state.screen(), key)
+            && let Some(action) = app::keymap::to_action(state.screen().kind(), key)
         {
             app::update(&mut state, action);
         }
