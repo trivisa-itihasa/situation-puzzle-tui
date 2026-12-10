@@ -30,6 +30,16 @@ impl PlayState {
     pub fn input(&self) -> &str {
         &self.input
     }
+
+    /// Appends `c` to the input line.
+    pub fn push_char(&mut self, c: char) {
+        self.input.push(c);
+    }
+
+    /// Removes the last character. Does nothing when the input is empty.
+    pub fn backspace(&mut self) {
+        self.input.pop();
+    }
 }
 
 /// A sample puzzle used by the Play screen.
@@ -71,5 +81,37 @@ mod tests {
     fn new_play_state_starts_with_an_empty_input() {
         let play = PlayState::new(sample_puzzle());
         assert_eq!(play.input(), "");
+    }
+
+    #[test]
+    fn push_char_appends_to_input() {
+        let mut play = PlayState::new(sample_puzzle());
+        play.push_char('a');
+        assert_eq!(play.input(), "a");
+        play.push_char('b');
+        assert_eq!(play.input(), "ab");
+    }
+
+    #[test]
+    fn backspace_removes_the_last_char() {
+        let mut play = PlayState::new(sample_puzzle());
+        play.push_char('a');
+        play.push_char('b');
+        play.backspace();
+        assert_eq!(play.input(), "a");
+    }
+
+    #[test]
+    fn backspace_on_empty_input_does_nothing() {
+        let mut play = PlayState::new(sample_puzzle());
+        play.backspace();
+        assert_eq!(play.input(), "");
+    }
+
+    #[test]
+    fn push_char_accepts_multibyte_chars() {
+        let mut play = PlayState::new(sample_puzzle());
+        play.push_char('あ');
+        assert_eq!(play.input(), "あ");
     }
 }
