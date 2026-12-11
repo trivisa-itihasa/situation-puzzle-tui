@@ -52,6 +52,15 @@ impl PlayState {
         self.input.clear();
         Ok(())
     }
+
+    /// Ends the game as given up.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GameError::AlreadyFinished`] when the game is already over.
+    pub fn give_up(&mut self) -> Result<(), GameError> {
+        self.session.give_up()
+    }
 }
 
 /// A sample puzzle used by the Play screen.
@@ -153,5 +162,19 @@ mod tests {
         );
         assert!(play.session().turns().is_empty());
         assert_eq!(play.input(), " \u{3000}  ");
+    }
+
+    #[test]
+    fn give_up_ends_the_session() {
+        let mut play = PlayState::new(sample_puzzle());
+        play.give_up().expect("first give up");
+        assert_eq!(play.session().status(), GameStatus::GaveUp);
+    }
+
+    #[test]
+    fn rejects_second_give_up() {
+        let mut play = PlayState::new(sample_puzzle());
+        play.give_up().expect("first give up");
+        assert_eq!(play.give_up(), Err(GameError::AlreadyFinished));
     }
 }
