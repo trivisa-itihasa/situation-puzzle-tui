@@ -11,6 +11,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::app::play::PlayState;
 use crate::app::{MenuItem, Screen, State};
+use crate::domain::game::Answer;
 
 /// Draws the current screen from [`State`].
 pub fn render(frame: &mut Frame, state: &State) {
@@ -70,14 +71,33 @@ fn render_play(frame: &mut Frame, play: &PlayState) {
         Line::from(puzzle.scenario()),
     ]);
 
-    let [body, input_area, footer] = Layout::vertical([
+    let [story_area, history_area, input_area, footer] = Layout::vertical([
+        Constraint::Length(5),
         Constraint::Fill(1),
         Constraint::Length(3),
         Constraint::Length(1),
     ])
     .areas(inner);
 
-    frame.render_widget(Paragraph::new(text).wrap(Wrap { trim: true }), body);
+    frame.render_widget(Paragraph::new(text).wrap(Wrap { trim: true }), story_area);
+
+    let history_block = Block::bordered().title(" History ");
+    let history_inner = history_block.inner(history_area);
+    let mut lines = Vec::new();
+    for turn in play.session().turns() {
+        lines.push(Line::from(Span::raw(turn.question())).alignment(Alignment::Right));
+        lines.push(Line::from(answer_label(turn.answer())));
+    }
+    let visible_lines = (history_inner.height as usize / 2) * 2;
+    let scroll = lines.len().saturating_sub(visible_lines);
+    let scroll = u16::try_from(scroll).unwrap_or(u16::MAX);
+    frame.render_widget(history_block, history_area);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: true })
+            .scroll((scroll, 0)),
+        history_inner,
+    );
 
     let input_block = Block::bordered().title(" Ask ");
     let input_inner = input_block.inner(input_area);
@@ -88,13 +108,22 @@ fn render_play(frame: &mut Frame, play: &PlayState) {
     );
 
     frame.render_widget(
-        Paragraph::new("Esc back · Ctrl+C quit").alignment(Alignment::Center),
+        Paragraph::new("Enter ask · Esc back · Ctrl+C quit").alignment(Alignment::Center),
         footer,
     );
 
     let input_width = u16::try_from(UnicodeWidthStr::width(play.input())).unwrap_or(u16::MAX);
     let cursor_x = input_inner.x.saturating_add(2).saturating_add(input_width);
     frame.set_cursor_position((cursor_x, input_inner.y));
+}
+
+fn answer_label(answer: Answer) -> &'static str {
+    match answer {
+        Answer::Yes => "YES",
+        Answer::No => "NO",
+        Answer::Irrelevant => "IRRELEVANT",
+        Answer::Partially => "PARTIALLY",
+    }
 }
 
 #[cfg(test)]
@@ -137,5 +166,40 @@ mod tests {
             terminal.backend().cursor_position(),
             Position { x: 8, y: 20 }
         );
+    }
+
+    #[test]
+    fn renders_play_with_history() {
+        let mut state = State::new();
+        update(&mut state, Action::Select);
+
+        for question in ["Question 1?", "Question 2?"] {
+            for c in question.chars() {
+                update(&mut state, Action::Input(c));
+            }
+            update(&mut state, Action::SubmitQuestion);
+        }
+
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| render(frame, &state)).unwrap();
+        insta::assert_snapshot!(terminal.backend());
+    }
+
+    #[test]
+    fn renders_play_history_scrolls() {
+        let mut state = State::new();
+        update(&mut state, Action::Select);
+
+        for i in 1..=8 {
+            let question = format!("Question {i}?");
+            for c in question.chars() {
+                update(&mut state, Action::Input(c));
+            }
+            update(&mut state, Action::SubmitQuestion);
+        }
+
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| render(frame, &state)).unwrap();
+        insta::assert_snapshot!(terminal.backend());
     }
 }
