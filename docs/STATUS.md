@@ -1,14 +1,14 @@
 # 進捗と引き継ぎ
 
 最終更新: 2026-12-11
-最終実装コミット: Step 2c-D の実装コミット（`git log --oneline -1 -- src/ui.rs` で確認）
-テスト: `cargo test` は 70 件 + doctest 2 件。clippy、fmt、`cargo doc` も warning なしで通る。
+最終実装コミット: Step 2d-B+C の実装コミット（`git log --oneline -1 -- src/app/mod.rs` で確認）
+テスト: `cargo test` は 75 件 + doctest 2 件。clippy、fmt、`cargo doc` も warning なしで通る。
 
 実装計画は `docs/PLAN.md`。このファイルは「今どこまで終わっていて、次に何をするか」を新しいセッションに引き継ぐためのもの。
 
 ## 現在のフェーズ
 
-**Phase 2（TUI の骨組み）Step 2c 完了。** Phase 0（準備）、Phase 1（ドメイン）、Phase 2 Step 1（`app` の骨格、keymap、Home 画面、イベントループ）、Step 2a（`PlayState`、サンプル問題、Play 画面の描画）、cleanup（`ScreenKind`、Play テキストの `Line` 化、doc 修正）、Step 2b（2b-A: `PlayState` の入力編集、2b-B+C: `Action` / keymap / `update` の接続、2b-D: Ask 入力枠とカーソルの描画）、Step 2c（2c-A: `PlayState::submit_question`、2c-B+C: `Action::SubmitQuestion` と keymap / `update` の接続、ダミー回答は同期固定 `Irrelevant`、2c-D: チャット形式の履歴表示とスクロール）まで完了。次はギブアップを先に扱うか、Step 3（`Effect` / `tokio`）に進むかを相談して決める。
+**Phase 2（TUI の骨組み）Step 2d（ギブアップ接続）の A と B+C 完了。** Phase 0（準備）、Phase 1（ドメイン）、Phase 2 Step 1（`app` の骨格、keymap、Home 画面、イベントループ）、Step 2a（`PlayState`、サンプル問題、Play 画面の描画）、cleanup（`ScreenKind`、Play テキストの `Line` 化、doc 修正）、Step 2b（2b-A: `PlayState` の入力編集、2b-B+C: `Action` / keymap / `update` の接続、2b-D: Ask 入力枠とカーソルの描画）、Step 2c（2c-A: `PlayState::submit_question`、2c-B+C: `Action::SubmitQuestion` と keymap / `update` の接続、ダミー回答は同期固定 `Irrelevant`、2c-D: チャット形式の履歴表示とスクロール）、Step 2d（2d-A: `PlayState::give_up`、2d-B+C: `Action::GiveUp` と Ctrl+G の keymap / `update` の接続）まで完了。次は Step 2d-D（真相表示とフッター、終了後の入力欄の扱い）で、その後に Step 3（`Effect` / `tokio`）に進む。
 
 `PuzzleError::InvalidUrl` の追加、`PuzzleId` の UUID 化、Editor の URL 手入力は Phase 3 で実装する。決定は「Phase 1 で決めたこと」に残してある。
 
@@ -273,6 +273,41 @@
 - スクロール量の計算は論理行数ベースである。長い質問が折り返すと実際の表示行数は論理行数より増えるため、オフセットが小さく最新行の下側が欠けることがある。折り返し込みの正確な計算は後の改善に回す
 - カーソル計算は変更なし。Ask 枠は下部固定なので、日本語入力テストのカーソル位置 `(8, 20)` はそのまま維持された
 
+## Phase 2 Step 2d-A で完成したもの（ギブアップ接続）
+
+- `src/app/play.rs`
+  - `PlayState::give_up() -> Result<(), GameError>`: `session.give_up()` への委譲だけ。doc の `# Errors` は `AlreadyFinished` を書く
+- 単体テスト2件: `give_up_ends_the_session`（初回で `GaveUp` になる）、`rejects_second_give_up`（初回を `expect` で通してから2回目が `AlreadyFinished`）
+- テスト: 当時 72 件 + doctest 2 件。clippy、fmt、`cargo doc` も通る
+- コミットは `app: add PlayState::give_up` の1件
+- まだ未接続: `Action` / keymap / `update` / UI には繋いでいない。ギブアップの経路はこの時点では画面に出ない
+
+## Phase 2 Step 2d-A で決めたこと
+
+- `give_up` は委譲だけにした。入力欄には触らない（クリアするか残すかは Step 2d-D で決める）
+- 最初に書いたテストは「2回目」なのに初回呼び出しへ `Err` を期待して落ちた。初回を `expect("first give up")` で通してから2回目を確かめる形に直した（ドメイン側の `rejects_second_give_up` と同じ形）
+
+## Phase 2 Step 2d-B+C で完成したもの（ギブアップ接続）
+
+- `src/app/mod.rs`
+  - `Action::GiveUp` を追加（doc は `Give up on the Play screen.`）
+  - `update` は `Screen::Play` のときだけ `give_up()` を呼び、返ってきた `Err` は意図的に捨てる。Home では無視する
+- `src/app/keymap.rs`
+  - Play の Ctrl+G を `GiveUp` に変換する。arm は `Input` の arm の前に置き、doc にも追記した
+  - テスト1件: Play では `Some(Action::GiveUp)`、Home では `None`、修飾なしの `g` は Play で `Action::Input('g')` のまま
+- `update` の単体テスト2件: Play で `GaveUp` になり終了しないこと、Home では無視されること
+- テスト: 75 件 + doctest 2 件。clippy、fmt、`cargo doc` も通る
+- コミットは `app: add GiveUp action` の1件。`Action` を足すと `update` の match が非網羅になるため、B と C は分けて緑を保てない
+- まだ未接続: UI は未対応。Ctrl+G しても画面は変わらず、フッターにも案内がない。真相表示は Step 2d-D
+
+## Phase 2 Step 2d-B+C で決めたこと
+
+- ギブアップは Step 3（`Effect` / `tokio`）より先に扱うことにした。Step 2d として A / B+C / D に分け、2d-D（真相表示とフッター、終了後の入力欄）までを先に閉じる
+- 確認画面は挟まず Ctrl+G 一発で終了する（PLAN のモックどおり）。不可逆だが、Phase 2 では単純さを優先する
+- `GiveUp` の arm は `Input` の arm の前に置いた。Ctrl 付きを弾く `Input` のガードに頼らず、優先順位がコードから読める
+- `Err` の破棄は `let _ =` で明示する。終了済みなら何もしないのが正しい動き。2回目の拒否自体は 2d-A のテストで済んでいるため、この層では重複させない
+- コミット前に、doc の割り当て説明でキー名が `Ctrl+C` になっている誤りをレビューで見つけて `Ctrl+G` に直した。テストと clippy は doc の意味の誤りまでは検出しない
+
 ## Phase 1 で決めたこと
 
 - 判定の名前: 質問への回答4種は `Answer`（Yes / No / Irrelevant / Partially）、最終解答の判定は `Verdict`（Correct / Close / Incorrect）。PLAN.md も同じ呼び方に更新済み
@@ -300,9 +335,9 @@
 | --- | --- |
 | `src/main.rs` | ログ初期化と `run()` の呼び出し、失敗時の終了 |
 | `src/lib.rs` | `run()`、イベントループ、モジュール宣言 |
-| `src/app/mod.rs` | `Screen`・`ScreenKind`・`MenuItem`・`Action`（`Input` / `Backspace` / `SubmitQuestion` 含む）・`State`・`update` と状態遷移 |
-| `src/app/keymap.rs` | `ScreenKind` と `KeyEvent` から `Action` への変換とテスト |
-| `src/app/play.rs` | `PlayState`（入力編集と `submit_question`）・サンプル問題と Play の状態 |
+| `src/app/mod.rs` | `Screen`・`ScreenKind`・`MenuItem`・`Action`（`Input` / `Backspace` / `SubmitQuestion` / `GiveUp` 含む）・`State`・`update` と状態遷移 |
+| `src/app/keymap.rs` | `ScreenKind` と `KeyEvent` から `Action` への変換とテスト（Play では Ctrl+G が `GiveUp`） |
+| `src/app/play.rs` | `PlayState`（入力編集、`submit_question`、`give_up`）・サンプル問題と Play の状態 |
 | `src/ui.rs` | Home / Play の描画（Play は本文・履歴・Ask・フッター）、`answer_label` とスナップショットテスト |
 | `src/logging.rs` | ファイルログの初期化と `LoggingError` |
 | `src/domain/mod.rs` | ドメイン層のモジュール宣言 |
@@ -331,6 +366,7 @@
 - Enter は画面で割り当てる。Home では `Select`、Play では `SubmitQuestion`。ダミー回答は同期固定の `Irrelevant` で、`update` が `submit_question` に渡す。空白のみの送信は `Err` を捨てて何もしない（入力は保持される）
 - 履歴は質問を右寄せ、回答を左寄せにしたチャット形式。スクロールは質問と回答のペアが切れないよう偶数行単位に丸める。長い質問の折り返し込みの表示行数計算と、狭い・低い端末での本文高さの追随は未対応
 - 回答ラベルは `answer_label` が返す大文字の `&'static str`。色や記号は `ui::theme` を入れる Step 4 で扱う
+- Ctrl+G でギブアップできる（`Action::GiveUp`、確認画面なし）。ただし UI はまだ未対応で、状態が `GaveUp` になっても画面は変わらない。真相表示とフッターへの案内追加は Step 2d-D。終了後の文字入力も未対応で、打てても送信はドメイン側で `AlreadyFinished` として弾かれる（入力は残る）
 - 入力幅とカーソル列は `unicode-width` で計算する（`len()` や `chars().count()` を使わない）。プロンプト幅2は `Span::raw("> ")` と一致させる
 - `TestBackend` のスナップショットはカーソル位置を含まない。位置の検証は `cursor_position()` の assert で行う
 - スナップショットの `Hidden by multi-width symbols` の注記は、全角文字の継続セル（空白）の省略を知らせるもので正常。空白以外が隠れている場合は上書きバグを疑う
@@ -361,18 +397,20 @@ cargo doc --no-deps
 cargo run
 ```
 
-`cargo doc` は warning が出ないことも確認する。`cargo run` は Home で `q` / Esc、どの画面でも Ctrl+C で終了する。Home では `j` / `k` / 矢印で選択、Enter で決定する。Play はタイトルと問題文、履歴枠、Ask 入力枠を表示し、文字を打つと入力が増え、Backspace で消え、カーソルが入力の末尾に来る。Enter で質問を送信すると履歴に残り、ダミー回答 `IRRELEVANT` が質問の下に左寄せで見える。Esc で Home に戻る。
+`cargo doc` は warning が出ないことも確認する。`cargo run` は Home で `q` / Esc、どの画面でも Ctrl+C で終了する。Home では `j` / `k` / 矢印で選択、Enter で決定する。Play はタイトルと問題文、履歴枠、Ask 入力枠を表示し、文字を打つと入力が増え、Backspace で消え、カーソルが入力の末尾に来る。Enter で質問を送信すると履歴に残り、ダミー回答 `IRRELEVANT` が質問の下に左寄せで見える。Ctrl+G でギブアップできるが、画面上の変化はない（真相表示は Step 2d-D で実装予定）。Esc で Home に戻る。
 
-## 次にやること（Phase 2 Step 2c 完了後）
+## 次にやること（Phase 2 Step 2d-B+C 完了後）
 
-Step 2c（Enter での質問送信、ダミー回答、履歴表示）は完了した。次にどちらを先に扱うかは未決定で、実装前に相談する。
+Step 2d（ギブアップ接続）の A と B+C は完了した。次に Step 2d-D を先に扱い、その後に Step 3 へ進む。
 
-1. ギブアップを先に扱う案
-   - `GameSession::give_up` の接続（キー割り当て、`update` の遷移、真相の表示方法）を決める
-   - 2c の残りとして扱うか、Step 3 の後に回すか
-2. Step 3（`Effect` / `tokio`）に進む案
+1. Step 2d-D（真相表示とフッター）
+   - ギブアップ後の真相（`puzzle().solution()`）の表示場所を決める。本文の枠は `Length(5)` 固定のため、履歴枠への追加が候補になる
+   - 終了後の入力欄の扱いを決める。今は打ててしまうが送信は弾かれる。無効化するか、カーソル表示をどうするかも含める
+   - フッターに `Ctrl+G give up` の案内を足し、終了後は案内を変えるか決める
+2. Step 3（`Effect` / `tokio`）
    - `tokio` の追加、非同期のダミー回答、イベントループの `select!` 化、回答待ちの状態表示を設計する
    - 質問の記録は「回答が返ってから1回」（方式 A。Phase 1 の決定）のまま、保留中の質問の持ち方を決める
+   - 回答待ち中にギブアップできるかも含めて決める
 
 ヒントと最終解答の判定は Phase 5。`i18n::Text` と `ui::theme` は Step 4。
 
@@ -392,7 +430,7 @@ Phase 1 の未決事項はすべて解消した。
 
 Phase 2 Step 1、Step 2a、2a 後の cleanup、2b、2c の未決事項は解消した。この後に決めることは `docs/PLAN.md` の「未決事項」と、実装中に相談する。主なものは次のとおり。
 
-- Play の文字入力・Backspace・Enter を `Action` にどう載せるか → `Action::Input(char)` / `Action::Backspace` / `Action::SubmitQuestion` で実装済み（2b-B+C、2c-B+C）。貼り付け用の `Input(String)` は作らない
+- Play の文字入力・Backspace・Enter を `Action` にどう載せるか → `Action::Input(char)` / `Action::Backspace` / `Action::SubmitQuestion` で実装済み（2b-B+C、2c-B+C）。貼り付け用の `Input(String)` は作らない。ギブアップは `Action::GiveUp`（Ctrl+G）で実装済み（2d-B+C）
 - ダミー回答を同期で返すか、Step 3 で `tokio` を入れるか → 2c では同期固定 `Irrelevant` とし、非同期化は Step 3 で決める
-- ギブアップを 2c の残りとして先に扱うか、Step 3 の後に回すか
+- ギブアップを 2c の残りとして先に扱うか、Step 3 の後に回すか → Step 3 より先に Step 2d として扱うことに決定（2026-12-11）。2d-A と 2d-B+C は完了し、2d-D（真相表示、フッター、終了後の入力欄）が残る
 - `i18n::Text` と `ui::theme` の適用タイミング（Step 4 / Phase 8）

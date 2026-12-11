@@ -263,6 +263,8 @@ State・Action・update・Effect とイベントループを作り、Home と Pl
 
 2026-12-11 追記: Step 2c を 3段階（A: `PlayState::submit_question`、B+C: `Action::SubmitQuestion` / keymap / `update`、ダミー回答は同期固定 `Irrelevant`、D: チャット形式の履歴表示とペア単位のスクロール）に分けて実装し、Step 2c が完了した。詳細は `docs/STATUS.md`。
 
+2026-12-11 追記: ギブアップ接続を Step 3（`Effect` / `tokio`）より先に Step 2d として扱うことにし、A（`PlayState::give_up`）と B+C（`Action::GiveUp`、Ctrl+G の keymap / `update` の接続）を実装した。真相表示とフッターなどの UI は Step 2d-D が残る。詳細は `docs/STATUS.md`。
+
 完了の目安: ハードコードした1問をダミーの回答で最後まで遊べ、Play 画面のスナップショットテストがある。
 
 ### Phase 3: 保存と手動作成
