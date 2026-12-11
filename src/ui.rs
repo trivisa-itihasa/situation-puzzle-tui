@@ -4,9 +4,10 @@ use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Layout},
     style::Style,
-    text::{Line, Text},
+    text::{Line, Span, Text},
     widgets::{Block, List, ListState, Paragraph, Wrap},
 };
+use unicode_width::UnicodeWidthStr;
 
 use crate::app::play::PlayState;
 use crate::app::{MenuItem, Screen, State};
@@ -69,21 +70,38 @@ fn render_play(frame: &mut Frame, play: &PlayState) {
         Line::from(puzzle.scenario()),
     ]);
 
-    let [body, footer] =
-        Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(inner);
+    let [body, input_area, footer] = Layout::vertical([
+        Constraint::Fill(1),
+        Constraint::Length(3),
+        Constraint::Length(1),
+    ])
+    .areas(inner);
 
     frame.render_widget(Paragraph::new(text).wrap(Wrap { trim: true }), body);
+
+    let input_block = Block::bordered().title(" Ask ");
+    let input_inner = input_block.inner(input_area);
+    frame.render_widget(input_block, input_area);
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![Span::raw("> "), Span::raw(play.input())])),
+        input_inner,
+    );
 
     frame.render_widget(
         Paragraph::new("Esc back · Ctrl+C quit").alignment(Alignment::Center),
         footer,
     );
+
+    let input_width = u16::try_from(UnicodeWidthStr::width(play.input())).unwrap_or(u16::MAX);
+    let cursor_x = input_inner.x.saturating_add(2).saturating_add(input_width);
+    frame.set_cursor_position((cursor_x, input_inner.y));
 }
 
 #[cfg(test)]
 mod tests {
     use super::render;
     use crate::app::{Action, State, update};
+    use ratatui::layout::Position;
     use ratatui::{Terminal, backend::TestBackend};
 
     #[test]
@@ -102,5 +120,22 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal.draw(|frame| render(frame, &state)).unwrap();
         insta::assert_snapshot!(terminal.backend());
+    }
+
+    #[test]
+    fn renders_play_with_japanese_input() {
+        let mut state = State::new();
+        update(&mut state, Action::Select);
+        update(&mut state, Action::Input('あ'));
+        update(&mut state, Action::Input('い'));
+
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| render(frame, &state)).unwrap();
+        insta::assert_snapshot!(terminal.backend());
+        assert!(terminal.backend().cursor_visible());
+        assert_eq!(
+            terminal.backend().cursor_position(),
+            Position { x: 8, y: 20 }
+        );
     }
 }
