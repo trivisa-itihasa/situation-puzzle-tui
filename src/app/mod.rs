@@ -4,6 +4,7 @@ pub mod keymap;
 pub mod play;
 
 use self::play::{PlayState, sample_puzzle};
+use crate::domain::game::Answer;
 
 /// A screen the app can show.
 #[derive(Debug)]
@@ -80,6 +81,8 @@ pub enum Action {
     Input(char),
     /// Delete the last char on the Play screen.
     Backspace,
+    /// Submit the current input as a question on the Play screen.
+    SubmitQuestion,
 }
 
 /// The state the UI renders and `update` mutates.
@@ -174,6 +177,11 @@ pub fn update(state: &mut State, action: Action) {
         Action::Backspace => {
             if let Screen::Play(play) = &mut state.screen {
                 play.backspace();
+            }
+        }
+        Action::SubmitQuestion => {
+            if let Screen::Play(play) = &mut state.screen {
+                let _ = play.submit_question(Answer::Irrelevant);
             }
         }
     }
@@ -305,6 +313,44 @@ mod tests {
         update(&mut state, Action::Input('a'));
         update(&mut state, Action::Backspace);
 
+        assert!(matches!(state.screen(), Screen::Home));
+        assert!(!state.should_quit());
+    }
+
+    #[test]
+    fn submit_question_records_turn_and_clears_input() {
+        let mut state = State::new();
+        update(&mut state, Action::Select);
+
+        update(&mut state, Action::Input('a'));
+        update(&mut state, Action::SubmitQuestion);
+        assert_eq!(play(&state).session().turns().len(), 1);
+        assert_eq!(play(&state).session().turns()[0].question(), "a");
+        assert_eq!(
+            play(&state).session().turns()[0].answer(),
+            Answer::Irrelevant
+        );
+        assert!(play(&state).input().is_empty());
+    }
+
+    #[test]
+    fn submit_question_ignores_blank_question() {
+        let mut state = State::new();
+        update(&mut state, Action::Select);
+
+        update(&mut state, Action::SubmitQuestion);
+        assert!(play(&state).session().turns().is_empty());
+
+        update(&mut state, Action::Input(' '));
+        update(&mut state, Action::Input('\u{3000}'));
+        update(&mut state, Action::SubmitQuestion);
+        assert!(play(&state).session().turns().is_empty());
+    }
+
+    #[test]
+    fn submit_question_is_ignored_on_home() {
+        let mut state = State::new();
+        update(&mut state, Action::SubmitQuestion);
         assert!(matches!(state.screen(), Screen::Home));
         assert!(!state.should_quit());
     }

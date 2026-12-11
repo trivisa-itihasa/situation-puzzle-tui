@@ -10,7 +10,8 @@ use super::{Action, ScreenKind};
 /// and `Esc` goes back on any screen. Menu keys (`q`, `j`/`k`, arrows,
 /// `Enter`) only work on [`ScreenKind::Home`].
 /// On [`ScreenKind::Play`], char keys without Ctrl or Alt map to
-/// [`Action::Input`], and `Backspace` maps to [`Action::Backspace`].
+/// [`Action::Input`], `Backspace` maps to [`Action::Backspace`],
+/// and [`Action::SubmitQuestion`] maps to `Enter`.
 #[must_use]
 pub fn to_action(screen: ScreenKind, key: KeyEvent) -> Option<Action> {
     if !key.is_press() {
@@ -34,6 +35,7 @@ pub fn to_action(screen: ScreenKind, key: KeyEvent) -> Option<Action> {
             Some(Action::Input(c))
         }
         (ScreenKind::Play, KeyCode::Backspace) => Some(Action::Backspace),
+        (ScreenKind::Play, KeyCode::Enter) => Some(Action::SubmitQuestion),
         _ => None,
     }
 }
@@ -117,12 +119,15 @@ mod tests {
     }
 
     #[test]
-    fn enter_maps_to_select_on_home() {
+    fn enter_maps_to_select_on_home_and_submit_on_play() {
         assert_eq!(
             to_action(ScreenKind::Home, press(KeyCode::Enter)),
             Some(Action::Select)
         );
-        assert_eq!(to_action(ScreenKind::Play, press(KeyCode::Enter)), None);
+        assert_eq!(
+            to_action(ScreenKind::Play, press(KeyCode::Enter)),
+            Some(Action::SubmitQuestion)
+        );
     }
 
     #[test]
