@@ -83,6 +83,8 @@ pub enum Action {
     Backspace,
     /// Submit the current input as a question on the Play screen.
     SubmitQuestion,
+    /// Give up on the Play screen.
+    GiveUp,
 }
 
 /// The state the UI renders and `update` mutates.
@@ -182,6 +184,11 @@ pub fn update(state: &mut State, action: Action) {
         Action::SubmitQuestion => {
             if let Screen::Play(play) = &mut state.screen {
                 let _ = play.submit_question(Answer::Irrelevant);
+            }
+        }
+        Action::GiveUp => {
+            if let Screen::Play(play) = &mut state.screen {
+                let _ = play.give_up();
             }
         }
     }
@@ -351,6 +358,23 @@ mod tests {
     fn submit_question_is_ignored_on_home() {
         let mut state = State::new();
         update(&mut state, Action::SubmitQuestion);
+        assert!(matches!(state.screen(), Screen::Home));
+        assert!(!state.should_quit());
+    }
+
+    #[test]
+    fn give_up_action_ends_the_session_on_play() {
+        let mut state = State::new();
+        update(&mut state, Action::Select);
+        update(&mut state, Action::GiveUp);
+        assert_eq!(play(&state).session().status(), GameStatus::GaveUp);
+        assert!(!state.should_quit());
+    }
+
+    #[test]
+    fn give_up_is_ignored_on_home() {
+        let mut state = State::new();
+        update(&mut state, Action::GiveUp);
         assert!(matches!(state.screen(), Screen::Home));
         assert!(!state.should_quit());
     }

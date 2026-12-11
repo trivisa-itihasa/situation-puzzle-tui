@@ -11,7 +11,8 @@ use super::{Action, ScreenKind};
 /// `Enter`) only work on [`ScreenKind::Home`].
 /// On [`ScreenKind::Play`], char keys without Ctrl or Alt map to
 /// [`Action::Input`], `Backspace` maps to [`Action::Backspace`],
-/// and [`Action::SubmitQuestion`] maps to `Enter`.
+/// `Enter` maps to [`Action::SubmitQuestion`], and `Ctrl + G` maps to
+/// [`Action::GiveUp`].
 #[must_use]
 pub fn to_action(screen: ScreenKind, key: KeyEvent) -> Option<Action> {
     if !key.is_press() {
@@ -27,6 +28,9 @@ pub fn to_action(screen: ScreenKind, key: KeyEvent) -> Option<Action> {
         (ScreenKind::Home, KeyCode::Down | KeyCode::Char('j')) => Some(Action::Next),
         (ScreenKind::Home, KeyCode::Up | KeyCode::Char('k')) => Some(Action::Previous),
         (ScreenKind::Home, KeyCode::Enter) => Some(Action::Select),
+        (ScreenKind::Play, KeyCode::Char('g')) if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            Some(Action::GiveUp)
+        }
         (ScreenKind::Play, KeyCode::Char(c))
             if !key
                 .modifiers
@@ -170,5 +174,16 @@ mod tests {
         let key = release(KeyCode::Esc);
         assert_eq!(to_action(ScreenKind::Home, key), None);
         assert_eq!(to_action(ScreenKind::Play, key), None);
+    }
+
+    #[test]
+    fn ctrl_g_maps_to_give_up_only_on_play() {
+        let key = KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL);
+        assert_eq!(to_action(ScreenKind::Play, key), Some(Action::GiveUp));
+        assert_eq!(to_action(ScreenKind::Home, key), None);
+        assert_eq!(
+            to_action(ScreenKind::Play, press(KeyCode::Char('g'))),
+            Some(Action::Input('g'))
+        );
     }
 }
