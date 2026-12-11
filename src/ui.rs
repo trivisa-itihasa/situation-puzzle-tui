@@ -11,7 +11,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::app::play::PlayState;
 use crate::app::{MenuItem, Screen, State};
-use crate::domain::game::Answer;
+use crate::domain::game::{Answer, GameStatus};
 
 /// Draws the current screen from [`State`].
 pub fn render(frame: &mut Frame, state: &State) {
@@ -59,6 +59,7 @@ fn render_home(frame: &mut Frame, state: &State) {
 }
 
 fn render_play(frame: &mut Frame, play: &PlayState) {
+    let finished = play.session().status() != GameStatus::Playing;
     let block = Block::bordered().title(" Play ");
     let inner = block.inner(frame.area());
 
@@ -88,6 +89,11 @@ fn render_play(frame: &mut Frame, play: &PlayState) {
         lines.push(Line::from(Span::raw(turn.question())).alignment(Alignment::Right));
         lines.push(Line::from(answer_label(turn.answer())));
     }
+    if finished {
+        lines.push(Line::from(""));
+        lines.push(Line::from("Solution:"));
+        lines.push(Line::from(puzzle.solution()));
+    }
     let visible_lines = (history_inner.height as usize / 2) * 2;
     let scroll = lines.len().saturating_sub(visible_lines);
     let scroll = u16::try_from(scroll).unwrap_or(u16::MAX);
@@ -107,14 +113,21 @@ fn render_play(frame: &mut Frame, play: &PlayState) {
         input_inner,
     );
 
+    let footer_text = if finished {
+        "Esc back · Ctrl+C quit"
+    } else {
+        "Enter ask · Ctrl+G give up · Esc back · Ctrl+C quit"
+    };
     frame.render_widget(
-        Paragraph::new("Enter ask · Esc back · Ctrl+C quit").alignment(Alignment::Center),
+        Paragraph::new(footer_text).alignment(Alignment::Center),
         footer,
     );
 
-    let input_width = u16::try_from(UnicodeWidthStr::width(play.input())).unwrap_or(u16::MAX);
-    let cursor_x = input_inner.x.saturating_add(2).saturating_add(input_width);
-    frame.set_cursor_position((cursor_x, input_inner.y));
+    if !finished {
+        let input_width = u16::try_from(UnicodeWidthStr::width(play.input())).unwrap_or(u16::MAX);
+        let cursor_x = input_inner.x.saturating_add(2).saturating_add(input_width);
+        frame.set_cursor_position((cursor_x, input_inner.y));
+    }
 }
 
 fn answer_label(answer: Answer) -> &'static str {
@@ -201,5 +214,18 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal.draw(|frame| render(frame, &state)).unwrap();
         insta::assert_snapshot!(terminal.backend());
+    }
+
+    #[test]
+    fn renders_play_after_give_up() {
+        let mut state = State::new();
+        update(&mut state, Action::Select);
+        update(&mut state, Action::Input('a'));
+        update(&mut state, Action::GiveUp);
+
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| render(frame, &state)).unwrap();
+        insta::assert_snapshot!(terminal.backend());
+        assert!(!terminal.backend().cursor_visible());
     }
 }

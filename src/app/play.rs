@@ -1,7 +1,7 @@
 //! State for the Play screen.
 
 use crate::domain::{
-    game::{Answer, GameError, GameSession},
+    game::{Answer, GameError, GameSession, GameStatus},
     puzzle::{Language, Puzzle, PuzzleId, Source},
 };
 
@@ -33,11 +33,17 @@ impl PlayState {
 
     /// Appends `c` to the input line.
     pub fn push_char(&mut self, c: char) {
+        if self.session.status() != GameStatus::Playing {
+            return;
+        }
         self.input.push(c);
     }
 
     /// Removes the last character. Does nothing when the input is empty.
     pub fn backspace(&mut self) {
+        if self.session.status() != GameStatus::Playing {
+            return;
+        }
         self.input.pop();
     }
 
@@ -59,7 +65,9 @@ impl PlayState {
     ///
     /// Returns [`GameError::AlreadyFinished`] when the game is already over.
     pub fn give_up(&mut self) -> Result<(), GameError> {
-        self.session.give_up()
+        self.session.give_up()?;
+        self.input.clear();
+        Ok(())
     }
 }
 
@@ -176,5 +184,21 @@ mod tests {
         let mut play = PlayState::new(sample_puzzle());
         play.give_up().expect("first give up");
         assert_eq!(play.give_up(), Err(GameError::AlreadyFinished));
+    }
+
+    #[test]
+    fn give_up_clears_the_input() {
+        let mut play = PlayState::new(sample_puzzle());
+        play.push_char('a');
+        play.give_up().expect("first give up");
+        assert!(play.input().is_empty());
+    }
+
+    #[test]
+    fn ignores_input_after_give_up() {
+        let mut play = PlayState::new(sample_puzzle());
+        play.give_up().expect("first give up");
+        play.push_char('a');
+        assert!(play.input().is_empty());
     }
 }
