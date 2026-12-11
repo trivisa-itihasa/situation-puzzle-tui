@@ -76,6 +76,10 @@ pub enum Action {
     Previous,
     /// Activate the selected menu item.
     Select,
+    /// Type a character on the Play screen.
+    Input(char),
+    /// Delete the last char on the Play screen.
+    Backspace,
 }
 
 /// The state the UI renders and `update` mutates.
@@ -160,6 +164,16 @@ pub fn update(state: &mut State, action: Action) {
                     }
                     MenuItem::Quit => state.quit = true,
                 }
+            }
+        }
+        Action::Input(c) => {
+            if let Screen::Play(play) = &mut state.screen {
+                play.push_char(c);
+            }
+        }
+        Action::Backspace => {
+            if let Screen::Play(play) = &mut state.screen {
+                play.backspace();
             }
         }
     }
@@ -269,5 +283,29 @@ mod tests {
         assert_eq!(state.screen().kind(), ScreenKind::Home);
         update(&mut state, Action::Select);
         assert_eq!(state.screen().kind(), ScreenKind::Play);
+    }
+
+    #[test]
+    fn input_and_backspace_edit_the_input_on_play() {
+        let mut state = State::new();
+        update(&mut state, Action::Select);
+
+        update(&mut state, Action::Input('a'));
+        update(&mut state, Action::Input('b'));
+        assert_eq!(play(&state).input(), "ab");
+
+        update(&mut state, Action::Backspace);
+        assert_eq!(play(&state).input(), "a");
+    }
+
+    #[test]
+    fn input_and_backspace_are_ignored_on_home() {
+        let mut state = State::new();
+
+        update(&mut state, Action::Input('a'));
+        update(&mut state, Action::Backspace);
+
+        assert!(matches!(state.screen(), Screen::Home));
+        assert!(!state.should_quit());
     }
 }

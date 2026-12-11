@@ -9,6 +9,8 @@ use super::{Action, ScreenKind};
 /// Returns `None` for unbound keys and for non-press events. `Ctrl+C` quits
 /// and `Esc` goes back on any screen. Menu keys (`q`, `j`/`k`, arrows,
 /// `Enter`) only work on [`ScreenKind::Home`].
+/// On [`ScreenKind::Play`], char keys without Ctrl or Alt map to
+/// [`Action::Input`], and `Backspace` maps to [`Action::Backspace`].
 #[must_use]
 pub fn to_action(screen: ScreenKind, key: KeyEvent) -> Option<Action> {
     if !key.is_press() {
@@ -24,6 +26,14 @@ pub fn to_action(screen: ScreenKind, key: KeyEvent) -> Option<Action> {
         (ScreenKind::Home, KeyCode::Down | KeyCode::Char('j')) => Some(Action::Next),
         (ScreenKind::Home, KeyCode::Up | KeyCode::Char('k')) => Some(Action::Previous),
         (ScreenKind::Home, KeyCode::Enter) => Some(Action::Select),
+        (ScreenKind::Play, KeyCode::Char(c))
+            if !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+        {
+            Some(Action::Input(c))
+        }
+        (ScreenKind::Play, KeyCode::Backspace) => Some(Action::Backspace),
         _ => None,
     }
 }
@@ -66,7 +76,10 @@ mod tests {
             to_action(ScreenKind::Home, press(KeyCode::Char('q'))),
             Some(Action::Back)
         );
-        assert_eq!(to_action(ScreenKind::Play, press(KeyCode::Char('q'))), None);
+        assert_eq!(
+            to_action(ScreenKind::Play, press(KeyCode::Char('q'))),
+            Some(Action::Input('q'))
+        );
     }
 
     #[test]
@@ -80,7 +93,10 @@ mod tests {
             to_action(ScreenKind::Home, press(KeyCode::Char('j'))),
             Some(Action::Next)
         );
-        assert_eq!(to_action(ScreenKind::Play, press(KeyCode::Char('j'))), None);
+        assert_eq!(
+            to_action(ScreenKind::Play, press(KeyCode::Char('j'))),
+            Some(Action::Input('j'))
+        );
     }
 
     #[test]
@@ -94,7 +110,10 @@ mod tests {
             to_action(ScreenKind::Home, press(KeyCode::Char('k'))),
             Some(Action::Previous)
         );
-        assert_eq!(to_action(ScreenKind::Play, press(KeyCode::Char('k'))), None);
+        assert_eq!(
+            to_action(ScreenKind::Play, press(KeyCode::Char('k'))),
+            Some(Action::Input('k'))
+        );
     }
 
     #[test]
@@ -104,6 +123,41 @@ mod tests {
             Some(Action::Select)
         );
         assert_eq!(to_action(ScreenKind::Play, press(KeyCode::Enter)), None);
+    }
+
+    #[test]
+    fn char_maps_to_input_on_play() {
+        assert_eq!(
+            to_action(ScreenKind::Play, press(KeyCode::Char('a'))),
+            Some(Action::Input('a'))
+        );
+        assert_eq!(
+            to_action(ScreenKind::Play, press(KeyCode::Char(' '))),
+            Some(Action::Input(' '))
+        );
+    }
+
+    #[test]
+    fn shift_char_maps_to_input_on_play() {
+        let key = KeyEvent::new(KeyCode::Char('A'), KeyModifiers::SHIFT);
+        assert_eq!(to_action(ScreenKind::Play, key), Some(Action::Input('A')));
+    }
+
+    #[test]
+    fn backspace_maps_to_backspace_on_play() {
+        assert_eq!(
+            to_action(ScreenKind::Play, press(KeyCode::Backspace)),
+            Some(Action::Backspace)
+        );
+        assert_eq!(to_action(ScreenKind::Home, press(KeyCode::Backspace)), None);
+    }
+
+    #[test]
+    fn ctrl_and_alt_chars_do_not_map_to_input_on_play() {
+        let key_ctrl = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL);
+        let key_alt = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::ALT);
+        assert_eq!(to_action(ScreenKind::Play, key_ctrl), None);
+        assert_eq!(to_action(ScreenKind::Play, key_alt), None);
     }
 
     #[test]
