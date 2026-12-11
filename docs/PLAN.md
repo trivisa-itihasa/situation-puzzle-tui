@@ -259,6 +259,8 @@ State・Action・update・Effect とイベントループを作り、Home と Pl
 
 2026-12-11 追記: Step 2b を 4段階（A: `PlayState` の入力編集、B+C: `Action` と keymap と `update`、D: 入力行とカーソルの描画）に分けた。A まで実装済み（`push_char` / `backspace`）。詳細は `docs/STATUS.md`。
 
+2026-12-11 追記: Step 2b-B+C（`Action::Input(char)` / `Action::Backspace`、keymap、`update`）と 2b-D（Ask 入力枠とカーソル、`unicode-width`）を実装し、Step 2b が完了した。詳細は `docs/STATUS.md`。
+
 完了の目安: ハードコードした1問をダミーの回答で最後まで遊べ、Play 画面のスナップショットテストがある。
 
 ### Phase 3: 保存と手動作成

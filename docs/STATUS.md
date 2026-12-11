@@ -1,14 +1,14 @@
 # 進捗と引き継ぎ
 
 最終更新: 2026-12-11
-最終実装コミット: Step 2b-A の実装コミット（`git log --oneline -1 -- src/app/play.rs` で確認）
-テスト: `cargo test` は 56 件 + doctest 2 件。clippy、fmt、`cargo doc` も warning なしで通る。
+最終実装コミット: Step 2b-D の実装コミット（`git log --oneline -1 -- src/ui.rs` で確認）
+テスト: `cargo test` は 63 件 + doctest 2 件。clippy、fmt、`cargo doc` も warning なしで通る。
 
 実装計画は `docs/PLAN.md`。このファイルは「今どこまで終わっていて、次に何をするか」を新しいセッションに引き継ぐためのもの。
 
 ## 現在のフェーズ
 
-**Phase 2（TUI の骨組み）Step 2b の途中。** Phase 0（準備）、Phase 1（ドメイン）、Phase 2 Step 1（`app` の骨格、keymap、Home 画面、イベントループ）、Step 2a（`PlayState`、サンプル問題、Play 画面の描画）、cleanup（`ScreenKind`、Play テキストの `Line` 化、doc 修正）まで完了。Step 2b は `PlayState` の入力編集（2b-A）まで完了。次は `Action` / keymap / `update` の接続（2b-B+C）、その後に UI の入力欄とカーソル（2b-D）。
+**Phase 2（TUI の骨組み）Step 2b 完了。** Phase 0（準備）、Phase 1（ドメイン）、Phase 2 Step 1（`app` の骨格、keymap、Home 画面、イベントループ）、Step 2a（`PlayState`、サンプル問題、Play 画面の描画）、cleanup（`ScreenKind`、Play テキストの `Line` 化、doc 修正）、Step 2b（2b-A: `PlayState` の入力編集、2b-B+C: `Action` / keymap / `update` の接続、2b-D: Ask 入力枠とカーソルの描画）まで完了。次は Step 2c（Enter での質問送信、ダミー回答、履歴表示）。
 
 `PuzzleError::InvalidUrl` の追加、`PuzzleId` の UUID 化、Editor の URL 手入力は Phase 3 で実装する。決定は「Phase 1 で決めたこと」に残してある。
 
@@ -181,6 +181,44 @@
 - 入力の編集は `PlayState` のメソッドに閉じた。空かどうかは `update` 側で判定せず、`backspace()` が吸収する
 - 消す単位は `char`（Unicode スカラー値）。結合文字や ZWJ シーケンスを1文字として扱うかは今は決めていない
 
+## Phase 2 Step 2b-B+C で完成したもの
+
+- `src/app/mod.rs`
+  - `Action::Input(char)` と `Action::Backspace` を追加（doc は `Type a character on the Play screen.` / `Delete the last char on the Play screen.`）
+  - `update` は `Screen::Play` のときだけ `push_char` / `backspace` を呼び、Home では無視する
+  - 単体テスト2件: Play で `a`、`b` と入れ「ab」になり Backspace で「a」に戻ること（途中で assert）、Home では無視されること
+- `src/app/keymap.rs`
+  - Play では Ctrl / Alt なしの文字を `Input` に、Backspace を `Backspace` に変換する。Ctrl+C（`Quit`）と Esc（`Back`）は今までどおり
+  - Play の `q` / `j` / `k` は `Input(...)` になった。矢印と Enter は Play では `None` のまま（Enter は 2c で使う）
+  - doc を「On Play, char keys without Ctrl or Alt map to `Action::Input`, and `Backspace` maps to `Action::Backspace`」に更新
+  - 既存テスト3件の Play 側の期待値を `None` から `Input(...)` に修正し、新規テスト4件を追加（通常文字と空白、SHIFT 付き大文字、Backspace の Play/Home 対比、Ctrl / Alt 付き文字は `None`）
+- コミットは `app: add Input and Backspace actions` の1件。`Action` を足すと `update` の `match` が非網羅になるため、B と C は分けて緑を保てない
+
+## Phase 2 Step 2b-B+C で決めたこと
+
+- 入力の `Action` は `char` を1文字ずつ載せる。貼り付け用の `Input(String)` は今は作らない
+- 修飾キーの判定は `CONTROL | ALT` のみ拒否し、SHIFT は通す。大文字は `Char('A')` + `SHIFT` として届く。Ctrl+C は `match` 前の早期 return で `Quit` が優先される
+- `update` は `if let Screen::Play(play) = &mut state.screen` で Home を無視する。keymap に依存せず `update` 単体でも安全にする（メニュー操作の Home 限定ガードと同じ方針）
+- この層のテストは「Action が `PlayState` に届くこと」を確かめる。`push_char` / `backspace` 自体は 2b-A のテストで済んでいるので重複させない
+
+## Phase 2 Step 2b-D で完成したもの
+
+- `src/ui.rs`
+  - Play のレイアウトを本文 `Fill`、Ask 入力枠 `Length(3)`、フッター `Length(1)` の3行にした
+  - Ask 枠は `Block::bordered().title(" Ask ")`。内側に `Paragraph` で `"> "` と入力文を `Span::raw` で借用のまま描く（`format!` は使わない）
+  - カーソルは `frame.set_cursor_position((cursor_x, input_inner.y))`。列は内側の x + プロンプト幅2 + `UnicodeWidthStr::width(input)` を `saturating_add` で足す
+- `Cargo.toml`: `unicode-width = "0.2.3"` を直接依存に追加（`Cargo.lock` には元からあった）
+- テスト: `renders_play_screen` のスナップショットを更新（空の Ask 枠を追加）、`renders_play_with_japanese_input` を新規追加（日本語「あい」のスナップショットに加え、`cursor_visible()` と `cursor_position()` が `(8, 20)` になることを assert）
+- コミットは `ui: render Play input line and cursor` の1件
+
+## Phase 2 Step 2b-D で決めたこと
+
+- 入力欄は1行ではなく、PLAN のモックどおり `Ask` の枠線ボックス（高さ3行）にした。2c で履歴欄を足すときのレイアウトに繋げる前提
+- カーソル計算は小関数に切り出さず `render_play` の中にインラインした。スナップショット（バッファの文字）にはカーソル位置は写らないが、`TestBackend` は `cursor_position()` で位置を保持するので、統合テストで直接検証できる（当初の「切り出して単体テストする」案から変更）
+- `u16::try_from(width).unwrap_or(u16::MAX)` を使う。`as u16` は pedantic の `cast_possible_truncation` で落ちる
+- スナップショットの `Hidden by multi-width symbols: [(5, " "), (7, " ")]` は、全角文字が占有する2マス目の継続セル（空白）を省略した注記で、表示崩れではない。中身が空白以外なら後からの描画による上書きを疑う
+- 長い入力が Ask 枠を超えたときの横スクロールや折り返しは未対応。カーソルは論理位置を指すので枠の外に出得る。2c 以降で扱う
+
 ## Phase 1 で決めたこと
 
 - 判定の名前: 質問への回答4種は `Answer`（Yes / No / Irrelevant / Partially）、最終解答の判定は `Verdict`（Correct / Close / Incorrect）。PLAN.md も同じ呼び方に更新済み
@@ -208,7 +246,7 @@
 | --- | --- |
 | `src/main.rs` | ログ初期化と `run()` の呼び出し、失敗時の終了 |
 | `src/lib.rs` | `run()`、イベントループ、モジュール宣言 |
-| `src/app/mod.rs` | `Screen`・`ScreenKind`・`MenuItem`・`Action`・`State`・`update` と状態遷移 |
+| `src/app/mod.rs` | `Screen`・`ScreenKind`・`MenuItem`・`Action`（`Input` / `Backspace` 含む）・`State`・`update` と状態遷移 |
 | `src/app/keymap.rs` | `ScreenKind` と `KeyEvent` から `Action` への変換とテスト |
 | `src/app/play.rs` | `PlayState`・サンプル問題と Play の状態 |
 | `src/ui.rs` | Home / Play の描画とスナップショットテスト |
@@ -234,7 +272,11 @@
 - Play のテキストは `Text` / `Line` で借用のまま組み立てる。`format!` は使わない
 - `update` の `Next` / `Previous` / `Select` は Home 限定。Play では無視される（`menu_actions_are_ignored_on_play_screen`）
 - Play の枠は `frame.render_widget(block, frame.area())` を忘れると消える。`INSTA_UPDATE=always` の後は `.snap` を必ず読む
-- Play のフッターはまだ Enter を案内していない（2c）。`PlayState.input` もまだ UI に出ないし、キー入力にも繋がっていない。`push_char` / `backspace` は 2b-B+C で接続する
+- Play のフッターはまだ Enter を案内していない（2c）。入力は接続済みで、Ask 枠に表示され、カーソルが入力の末尾に追随する。長い入力の横スクロールは未対応
+- Play では文字キー（`q` / `j` / `k` を含む）が `Input` になる。Home 専用のメニューキーは画面で振り分ける。Ctrl / Alt 付き文字は `Input` にならない（Ctrl+C は `Quit`）
+- 入力幅とカーソル列は `unicode-width` で計算する（`len()` や `chars().count()` を使わない）。プロンプト幅2は `Span::raw("> ")` と一致させる
+- `TestBackend` のスナップショットはカーソル位置を含まない。位置の検証は `cursor_position()` の assert で行う
+- スナップショットの `Hidden by multi-width symbols` の注記は、全角文字の継続セル（空白）の省略を知らせるもので正常。空白以外が隠れている場合は上書きバグを疑う
 - `sample_puzzle()` は `Puzzle::new(...).expect("sample puzzle fields are non-blank")`。doc は "The sample puzzle used by the Play screen."。リテラルが空でないことを `# Panics` に書いた
 - `main` のエラー表示は `Display` のみで、原因のチェーンは出ない。`color-eyre` 導入時にまとめて直す
 - ログは UTC 基準。JST では日付が前日になることがある
@@ -262,28 +304,32 @@ cargo doc --no-deps
 cargo run
 ```
 
-`cargo doc` は warning が出ないことも確認する。`cargo run` は Home で `q` / Esc、どの画面でも Ctrl+C で終了する。Home では `j` / `k` / 矢印で選択、Enter で決定する。Play はタイトルと問題文を表示し、Esc で Home に戻る。入力欄は 2b で追加する（今はまだキー入力に繋がっていない）。
+`cargo doc` は warning が出ないことも確認する。`cargo run` は Home で `q` / Esc、どの画面でも Ctrl+C で終了する。Home では `j` / `k` / 矢印で選択、Enter で決定する。Play はタイトルと問題文、Ask 入力枠を表示し、文字を打つと入力が増え、Backspace で消え、カーソルが入力の末尾に来る。Esc で Home に戻る。Enter での質問送信は 2c。
 
-## 次にやること（Phase 2 Step 2b）
+## 次にやること（Phase 2 Step 2c）
 
-2b-A（`PlayState` の入力編集）は完了。残りは次のとおり。
+Step 2b（入力編集と入力欄）は完了。次は Enter での質問送信、ダミー回答、履歴表示。
 
-1. ~~`PlayState` に `push_char(char)` と `backspace()` を足す~~ → 完了（2b-A）
-2. 2b-B+C（1コミットでまとめる）: `Action` に `Input(char)` と `Backspace` を足し、keymap と `update` を同じコミットで繋ぐ。`Action` を足すと `update` の `match` が非網羅になりコンパイルが通らなくなるため、分けて緑を保てない
-   - keymap: `ScreenKind::Play` では Ctrl / Alt なしの文字を `Input`、Backspace を `Backspace` にする。`q` は Play では `Input('q')` になる。Esc / Ctrl+C は今のまま
-   - keymap の doc と既存テスト3件（Play の `q` / `j` / `k` は `None` ではなく `Input(...)`）を直す
-   - `update`: `Screen::Play(play)` のときだけ入力を編集する。Home では無視
-   - テスト: keymap の通常文字・SHIFT 付き大文字・Backspace・Ctrl/Alt 付き文字、`update` の Play で追加と削除、Home で無視
-3. 2b-D: `ui`: 入力行とカーソルを描く。カーソル位置の幅は `unicode-width` で計算する（`len()` や `chars().count()` を使わない）。`Cargo.toml` への `unicode-width` 追加はオーナーが行う（Cargo.lock には 0.2.3 が既にある）
-   - 入力行のスナップショット（`renders_play_screen` の更新と、日本語 + カーソル位置のテスト）
+1. 設計を決める
+   - Enter を Play でどう `Action` に載せるか（名前と、送信後に `PlayState` の入力をどう扱うか）
+   - ダミー回答の規則（固定の回答を同期で返すか、キーワードで判定するか。`Effect` と `tokio` は Step 3 のままか）
+   - 履歴のレイアウト（本文と履歴の分割、高さの配分、フッターの Enter 案内）
+2. 実装の見込み
+   - keymap: Play の Enter を送信の `Action` に変換する（Home の `Select` とは画面で分ける）
+   - `update`: 入力が空・空白のみなら何もしない。それ以外は `GameSession::record_turn` でダミーの回答と一緒に履歴へ積み、入力を空にする
+   - `ui`: 本文エリアを問題文と履歴に分け、履歴は `Turn` の質問と回答を表示する。フッターに Enter の案内を足す
+3. テストの見込み
+   - keymap: Play の Enter は送信、Home の Enter は `Select` のまま
+   - `update`: 空送信は無視される、送信で履歴が増えて入力が空になる、Home では無効
+   - `ui`: 履歴を含む Play のスナップショット
 
-完了の目安: Play で文字が打てて Backspace で消せて、Esc で Home に戻れる。
+完了の目安: Play で質問を打って Enter を押すと履歴に残り、ダミーの回答が見える。Esc で Home に戻れる。
 
-Enter での質問送信、ダミー回答、履歴、ギブアップは 2c。`Effect` と `tokio` は Step 3。ヒントと最終解答の判定は Phase 5。
+ギブアップは 2c の残りかこの後に決める。`Effect` と `tokio` は Step 3。ヒントと最終解答の判定は Phase 5。
 
 ## 残っている小さな改善（任意）
 
-- 日本語の問題文を含む Play のスナップショット。2b で入力欄とカーソルが入るので、同じテストで「日本語 + カーソル位置」を撮るのが効率的（Phase 2 の終わりでも可）
+- なし（日本語入力 + カーソル位置のスナップショットは 2b-D で追加済み）
 
 ## 未決事項
 
@@ -297,6 +343,6 @@ Phase 1 の未決事項はすべて解消した。
 
 Phase 2 Step 1、Step 2a、2a 後の cleanup の未決事項は解消した。2b 以降で決めることは `docs/PLAN.md` の「未決事項」と、実装中に相談する。主なものは次のとおり。
 
-- Play の文字入力・Backspace を `Action` にどう載せるか（2b）→ `Action::Input(char)` / `Action::Backspace` の方針で 2b-B+C に進む。貼り付け用の `Input(String)` は今は作らない
-- ダミー回答を同期で返すか、Step 3 で `tokio` を入れるか
+- Play の文字入力・Backspace を `Action` にどう載せるか（2b）→ `Action::Input(char)` / `Action::Backspace` で実装済み（2b-B+C）。貼り付け用の `Input(String)` は作らない。Enter をどう載せるかは 2c で決める
+- ダミー回答を同期で返すか、Step 3 で `tokio` を入れるか（2c で決める）
 - `i18n::Text` と `ui::theme` の適用タイミング（Step 4 / Phase 8）
