@@ -1,14 +1,14 @@
 # 進捗と引き継ぎ
 
-最終更新: 2026-12-11
-最終実装コミット: Step 2d-B+C の実装コミット（`git log --oneline -1 -- src/app/mod.rs` で確認）
-テスト: `cargo test` は 75 件 + doctest 2 件。clippy、fmt、`cargo doc` も warning なしで通る。
+最終更新: 2026-12-12
+最終実装コミット: Step 2d-D の実装コミット（`git log --oneline -1 -- src/ui.rs` で確認）
+テスト: `cargo test` は 78 件 + doctest 2 件。clippy、fmt、`cargo doc` も warning なしで通る。
 
 実装計画は `docs/PLAN.md`。このファイルは「今どこまで終わっていて、次に何をするか」を新しいセッションに引き継ぐためのもの。
 
 ## 現在のフェーズ
 
-**Phase 2（TUI の骨組み）Step 2d（ギブアップ接続）の A と B+C 完了。** Phase 0（準備）、Phase 1（ドメイン）、Phase 2 Step 1（`app` の骨格、keymap、Home 画面、イベントループ）、Step 2a（`PlayState`、サンプル問題、Play 画面の描画）、cleanup（`ScreenKind`、Play テキストの `Line` 化、doc 修正）、Step 2b（2b-A: `PlayState` の入力編集、2b-B+C: `Action` / keymap / `update` の接続、2b-D: Ask 入力枠とカーソルの描画）、Step 2c（2c-A: `PlayState::submit_question`、2c-B+C: `Action::SubmitQuestion` と keymap / `update` の接続、ダミー回答は同期固定 `Irrelevant`、2c-D: チャット形式の履歴表示とスクロール）、Step 2d（2d-A: `PlayState::give_up`、2d-B+C: `Action::GiveUp` と Ctrl+G の keymap / `update` の接続）まで完了。次は Step 2d-D（真相表示とフッター、終了後の入力欄の扱い）で、その後に Step 3（`Effect` / `tokio`）に進む。
+**Phase 2（TUI の骨組み）Step 2d（ギブアップ接続）完了。** Phase 0（準備）、Phase 1（ドメイン）、Phase 2 Step 1（`app` の骨格、keymap、Home 画面、イベントループ）、Step 2a（`PlayState`、サンプル問題、Play 画面の描画）、cleanup（`ScreenKind`、Play テキストの `Line` 化、doc 修正）、Step 2b（2b-A: `PlayState` の入力編集、2b-B+C: `Action` / keymap / `update` の接続、2b-D: Ask 入力枠とカーソルの描画）、Step 2c（2c-A: `PlayState::submit_question`、2c-B+C: `Action::SubmitQuestion` と keymap / `update` の接続、ダミー回答は同期固定 `Irrelevant`、2c-D: チャット形式の履歴表示とスクロール）、Step 2d（2d-A: `PlayState::give_up`、2d-B+C: `Action::GiveUp` と Ctrl+G の keymap / `update` の接続、2d-D: 真相表示とフッター、終了後の入力欄の扱い）まで完了。次は Step 3（`Effect` / `tokio`）に進む。
 
 `PuzzleError::InvalidUrl` の追加、`PuzzleId` の UUID 化、Editor の URL 手入力は Phase 3 で実装する。決定は「Phase 1 で決めたこと」に残してある。
 
@@ -308,6 +308,31 @@
 - `Err` の破棄は `let _ =` で明示する。終了済みなら何もしないのが正しい動き。2回目の拒否自体は 2d-A のテストで済んでいるため、この層では重複させない
 - コミット前に、doc の割り当て説明でキー名が `Ctrl+C` になっている誤りをレビューで見つけて `Ctrl+G` に直した。テストと clippy は doc の意味の誤りまでは検出しない
 
+## Phase 2 Step 2d-D で完成したもの（真相表示とフッター、終了後の入力欄）
+
+- `src/app/play.rs`
+  - `push_char` / `backspace`: `Playing` 以外は無視するガードを追加した
+  - `give_up`: `session.give_up()?` の後、成功したときだけ入力をクリアする形にした
+  - 単体テスト2件: `give_up_clears_the_input`、`ignores_input_after_give_up`
+- `src/ui.rs`
+  - `finished`（`status() != GameStatus::Playing`）を1回だけ作り、履歴・フッター・カーソル表示で共用する
+  - 終了時は履歴の末尾に空行・`Solution:`・真相を足す。レイアウトは変えず、スクロール計算の対象に入る
+  - フッターはプレイ中が `Enter ask · Ctrl+G give up · Esc back · Ctrl+C quit`、終了後は `Esc back · Ctrl+C quit`
+  - カーソルは終了後に表示しない
+- テスト: `renders_play_after_give_up` を新規追加（スナップショットで真相とフッター切り替えを確認し、`cursor_visible()` が false であることも assert する）。プレイ中のスナップショット4件はフッター更新で再生成した
+- テスト: 78 件 + doctest 2 件。clippy、fmt、`cargo doc` も通る
+- コミットは `ui: reveal the solution and lock the input after giving up` の1件とし、`app` と `ui` は分けないことにした
+
+## Phase 2 Step 2d-D で決めたこと
+
+- 真相の表示場所は履歴枠の末尾にした。本文枠は `Length(5)` 固定で余裕がなく、終了時だけ別の枠を足す案はレイアウトの分岐が増えるため見送った
+- 終了後の入力無効化は `PlayState` に置いた（`update` や keymap ではなく）。空の Backspace を `backspace()` が吸収する既存の形と同じで、「終了したゲームでは入力を編集できない」を `PlayState` の不変条件として閉じられる
+- ガードは `status() != GameStatus::Playing` で書いたため、`GaveUp` だけでなく将来の `Solved`（Phase 5）でもそのまま効く。真相表示とフッター切り替えも同じ条件にした
+- `give_up` は成功したときだけ下書きをクリアする。失敗時は `?` で早期 return するため入力に触らない
+- カーソル非表示は UI 側で決める。スナップショットにはカーソル位置が写らないため、`cursor_visible()` の assert が必須になる
+- 履歴が多い状態で終了すると、真相ブロック3行で合計が奇数になり、スクロール量が奇数になって画面の上端でペアが切れることが判明した。これは「残っている小さな改善」に切り分けた
+- コミットは `app` と `ui` に分けず1件にした。Step 2d-D は画面上の変化と入力ロックが一体のステップのため
+
 ## Phase 1 で決めたこと
 
 - 判定の名前: 質問への回答4種は `Answer`（Yes / No / Irrelevant / Partially）、最終解答の判定は `Verdict`（Correct / Close / Incorrect）。PLAN.md も同じ呼び方に更新済み
@@ -337,8 +362,8 @@
 | `src/lib.rs` | `run()`、イベントループ、モジュール宣言 |
 | `src/app/mod.rs` | `Screen`・`ScreenKind`・`MenuItem`・`Action`（`Input` / `Backspace` / `SubmitQuestion` / `GiveUp` 含む）・`State`・`update` と状態遷移 |
 | `src/app/keymap.rs` | `ScreenKind` と `KeyEvent` から `Action` への変換とテスト（Play では Ctrl+G が `GiveUp`） |
-| `src/app/play.rs` | `PlayState`（入力編集、`submit_question`、`give_up`）・サンプル問題と Play の状態 |
-| `src/ui.rs` | Home / Play の描画（Play は本文・履歴・Ask・フッター）、`answer_label` とスナップショットテスト |
+| `src/app/play.rs` | `PlayState`（入力編集と終了後のガード、`submit_question`、`give_up`（成功時に下書きをクリア））・サンプル問題と Play の状態 |
+| `src/ui.rs` | Home / Play の描画（Play は本文・履歴・Ask・フッター、終了時は履歴末尾に真相表示）、`answer_label` とスナップショットテスト |
 | `src/logging.rs` | ファイルログの初期化と `LoggingError` |
 | `src/domain/mod.rs` | ドメイン層のモジュール宣言 |
 | `src/domain/puzzle.rs` | `PuzzleId`・`Language`・`Source`・`Puzzle`・`PuzzleError` と検証 |
@@ -352,7 +377,7 @@
 - 終了判定は `State::should_quit()`。`quit` フィールドは private のまま
 - `ListState` は UI の描画ごとに作る。`app::State` には入れない
 - イベントループは `lib.rs`。`app` に移すと `app → ui` の依存が生まれるので、Effect を入れるときに置き場所を再検討する
-- 未使用だった `renders_start_screen.snap` は削除した。現行は Home、Play、日本語入力、履歴あり、履歴スクロールの5つのスナップショット
+- 未使用だった `renders_start_screen.snap` は削除した。現行は Home、Play、日本語入力、履歴あり、履歴スクロール、ギブアップ後の6つのスナップショット
 - `Screen` は `Box<PlayState>` を持つ。`State` のサイズは小さく、パターンでは deref される
 - `State` と `Screen` は `PartialEq` を持たない。画面の判定は `matches!` を使う
 - `State::screen()` は `&Screen` を返す。`update` では `match &state.screen` と代入を同じ arm に書ける（NLL が効く）
@@ -361,12 +386,13 @@
 - Play のテキストは `Text` / `Line` で借用のまま組み立てる。`format!` は使わない
 - `update` の `Next` / `Previous` / `Select` は Home 限定。Play では無視される（`menu_actions_are_ignored_on_play_screen`）
 - Play の枠は `frame.render_widget(block, frame.area())` を忘れると消える。`INSTA_UPDATE=always` の後は `.snap` を必ず読む
-- Play のフッターは `Enter ask · Esc back · Ctrl+C quit`。Enter で質問を送信でき、入力は Ask 枠に表示され、カーソルが入力の末尾に追随する。長い入力の横スクロールは未対応
+- Play のフッターはプレイ中が `Enter ask · Ctrl+G give up · Esc back · Ctrl+C quit`。Enter で質問を送信でき、入力は Ask 枠に表示され、カーソルが入力の末尾に追随する。終了後は `Esc back · Ctrl+C quit` に切り替わる。長い入力の横スクロールは未対応
 - Play では文字キー（`q` / `j` / `k` を含む）が `Input` になる。Home 専用のメニューキーは画面で振り分ける。Ctrl / Alt 付き文字は `Input` にならない（Ctrl+C は `Quit`）
 - Enter は画面で割り当てる。Home では `Select`、Play では `SubmitQuestion`。ダミー回答は同期固定の `Irrelevant` で、`update` が `submit_question` に渡す。空白のみの送信は `Err` を捨てて何もしない（入力は保持される）
 - 履歴は質問を右寄せ、回答を左寄せにしたチャット形式。スクロールは質問と回答のペアが切れないよう偶数行単位に丸める。長い質問の折り返し込みの表示行数計算と、狭い・低い端末での本文高さの追随は未対応
 - 回答ラベルは `answer_label` が返す大文字の `&'static str`。色や記号は `ui::theme` を入れる Step 4 で扱う
-- Ctrl+G でギブアップできる（`Action::GiveUp`、確認画面なし）。ただし UI はまだ未対応で、状態が `GaveUp` になっても画面は変わらない。真相表示とフッターへの案内追加は Step 2d-D。終了後の文字入力も未対応で、打てても送信はドメイン側で `AlreadyFinished` として弾かれる（入力は残る）
+- Ctrl+G でギブアップできる（`Action::GiveUp`、確認画面なし）。終了時は履歴の末尾に真相が表示され、入力は `PlayState` で無効化され（`push_char` / `backspace` が `Playing` 以外を無視する）、ギブアップ時に下書きもクリアされる。カーソルも出ず、フッターの案内も減る。`finished` は `status() != Playing` なので `Solved` 後も同じ扱いになる想定
+- 終了時の真相ブロックは3行のため、履歴が多いと合計行数が奇数になり、スクロール量も奇数になって画面上端で質問と回答のペアが切れることがある。「残っている小さな改善」を参照
 - 入力幅とカーソル列は `unicode-width` で計算する（`len()` や `chars().count()` を使わない）。プロンプト幅2は `Span::raw("> ")` と一致させる
 - `TestBackend` のスナップショットはカーソル位置を含まない。位置の検証は `cursor_position()` の assert で行う
 - スナップショットの `Hidden by multi-width symbols` の注記は、全角文字の継続セル（空白）の省略を知らせるもので正常。空白以外が隠れている場合は上書きバグを疑う
@@ -397,17 +423,13 @@ cargo doc --no-deps
 cargo run
 ```
 
-`cargo doc` は warning が出ないことも確認する。`cargo run` は Home で `q` / Esc、どの画面でも Ctrl+C で終了する。Home では `j` / `k` / 矢印で選択、Enter で決定する。Play はタイトルと問題文、履歴枠、Ask 入力枠を表示し、文字を打つと入力が増え、Backspace で消え、カーソルが入力の末尾に来る。Enter で質問を送信すると履歴に残り、ダミー回答 `IRRELEVANT` が質問の下に左寄せで見える。Ctrl+G でギブアップできるが、画面上の変化はない（真相表示は Step 2d-D で実装予定）。Esc で Home に戻る。
+`cargo doc` は warning が出ないことも確認する。`cargo run` は Home で `q` / Esc、どの画面でも Ctrl+C で終了する。Home では `j` / `k` / 矢印で選択、Enter で決定する。Play はタイトルと問題文、履歴枠、Ask 入力枠を表示し、文字を打つと入力が増え、Backspace で消え、カーソルが入力の末尾に来る。Enter で質問を送信すると履歴に残り、ダミー回答 `IRRELEVANT` が質問の下に左寄せで見える。Ctrl+G でギブアップすると、履歴の末尾に `Solution:` と真相が表示され、入力欄は無効化されてカーソルも消え、フッターが `Esc back · Ctrl+C quit` になる。Esc で Home に戻る。
 
-## 次にやること（Phase 2 Step 2d-B+C 完了後）
+## 次にやること（Phase 2 Step 2d 完了後）
 
-Step 2d（ギブアップ接続）の A と B+C は完了した。次に Step 2d-D を先に扱い、その後に Step 3 へ進む。
+Step 2d（ギブアップ接続）の A / B+C / D は完了し、Step 2d は閉じた。次は Step 3 へ進む。
 
-1. Step 2d-D（真相表示とフッター）
-   - ギブアップ後の真相（`puzzle().solution()`）の表示場所を決める。本文の枠は `Length(5)` 固定のため、履歴枠への追加が候補になる
-   - 終了後の入力欄の扱いを決める。今は打ててしまうが送信は弾かれる。無効化するか、カーソル表示をどうするかも含める
-   - フッターに `Ctrl+G give up` の案内を足し、終了後は案内を変えるか決める
-2. Step 3（`Effect` / `tokio`）
+1. Step 3（`Effect` / `tokio`）
    - `tokio` の追加、非同期のダミー回答、イベントループの `select!` 化、回答待ちの状態表示を設計する
    - 質問の記録は「回答が返ってから1回」（方式 A。Phase 1 の決定）のまま、保留中の質問の持ち方を決める
    - 回答待ち中にギブアップできるかも含めて決める
@@ -417,6 +439,7 @@ Step 2d（ギブアップ接続）の A と B+C は完了した。次に Step 2d
 ## 残っている小さな改善（任意）
 
 - 長い質問が折り返したときの履歴スクロール量の正確な計算（2c-D で未対応として切り分け済み）
+- 履歴が多い状態でギブアップすると、真相表示で履歴に3行増えるためスクロール量が奇数になり、画面の上端で質問と回答のペアが切れることがある（2d-D で判明）。真相ブロックの行数を偶数に寄せるか、スクロール計算を見直す
 
 ## 未決事項
 
@@ -432,5 +455,5 @@ Phase 2 Step 1、Step 2a、2a 後の cleanup、2b、2c の未決事項は解消�
 
 - Play の文字入力・Backspace・Enter を `Action` にどう載せるか → `Action::Input(char)` / `Action::Backspace` / `Action::SubmitQuestion` で実装済み（2b-B+C、2c-B+C）。貼り付け用の `Input(String)` は作らない。ギブアップは `Action::GiveUp`（Ctrl+G）で実装済み（2d-B+C）
 - ダミー回答を同期で返すか、Step 3 で `tokio` を入れるか → 2c では同期固定 `Irrelevant` とし、非同期化は Step 3 で決める
-- ギブアップを 2c の残りとして先に扱うか、Step 3 の後に回すか → Step 3 より先に Step 2d として扱うことに決定（2026-12-11）。2d-A と 2d-B+C は完了し、2d-D（真相表示、フッター、終了後の入力欄）が残る
+- ギブアップを 2c の残りとして先に扱うか、Step 3 の後に回すか → Step 3 より先に Step 2d として扱うことに決定（2026-12-11）。2d-A / B+C / D は完了し、Step 2d は閉じた。次は Step 3
 - `i18n::Text` と `ui::theme` の適用タイミング（Step 4 / Phase 8）

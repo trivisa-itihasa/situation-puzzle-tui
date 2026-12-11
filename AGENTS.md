@@ -146,15 +146,15 @@ RUST_LOG=debug cargo run    # ログはログファイルに出る
 
 <!-- オーナーが更新する -->
 
-- 現在のフェーズ: Phase 2（TUI の骨組み）Step 2d（ギブアップ接続）の A と B+C 完了。次は Step 2d-D（真相表示とフッター、終了後の入力欄の扱い）。その後に Step 3（`Effect` / `tokio`）に進む
-- 直近の目標: Step 2d-D の表示場所と終了後の入力欄の扱いを決めて実装する
+- 現在のフェーズ: Phase 2（TUI の骨組み）Step 2d（ギブアップ接続）の A / B+C / D が完了し、Step 2d は閉じた。次は Step 3（`Effect` / `tokio`）に進む
+- 直近の目標: Step 3 の設計（`tokio` の追加、非同期のダミー回答、イベントループの `select!` 化、回答待ちの状態表示、保留中の質問の持ち方、回答待ち中のギブアップ可否）を決めて実装する
 - 困っていること: なし
-- 引き継ぎ: `docs/STATUS.md` に Phase 0〜Phase 2 Step 2d（ギブアップ接続）の A と B+C の完了内容と決定（`Verdict`、UUID、`Screen::Play(Box<PlayState>)`、`&Screen`、`Action::Input(char)` / `Backspace` / `SubmitQuestion` / `GiveUp`、Ctrl+G は確認画面なしの1発、Ask 入力枠とカーソル、チャット形式の履歴とペア単位のスクロール）をまとめてある
+- 引き継ぎ: `docs/STATUS.md` に Phase 0〜Phase 2 Step 2d（ギブアップ接続）の A / B+C / D の完了内容と決定（`Verdict`、UUID、`Screen::Play(Box<PlayState>)`、`&Screen`、`Action::Input(char)` / `Backspace` / `SubmitQuestion` / `GiveUp`、Ctrl+G は確認画面なしの1発、Ask 入力枠とカーソル、チャット形式の履歴とペア単位のスクロール、履歴末尾の真相表示、終了後の入力無効化）をまとめてある
 - 決定: 問題 ID は UUID（Phase 3 で実装）。Editor の URL 手入力は出典表示用に許可し、`PuzzleError::InvalidUrl` を Phase 3 で追加する。今の `PuzzleError` は3つのまま
 - 決定: Play の状態は `Screen::Play(Box<PlayState>)`。`State` は `PartialEq` を持たず、テストは `matches!` を使う
 - 決定: 入力は `char` を1文字ずつ `Action` に載せる。カーソル位置の幅は `unicode-width` で計算する
 - 決定: Enter は `Action::SubmitQuestion`。ダミー回答は同期固定の `Irrelevant`（`Effect` / `tokio` は Step 3）。履歴は質問を右寄せ・回答を左寄せとし、質問と回答のペア単位でスクロールする
-- 決定: ギブアップは Step 3 より先に Step 2d として扱う。Ctrl+G は `Action::GiveUp` で確認画面なしの一発。真相表示などの UI は Step 2d-D が残る
+- 決定: ギブアップは Step 3 より先に Step 2d として扱い、完了した。Ctrl+G は `Action::GiveUp` で確認画面なしの一発。真相は履歴の末尾に表示し、終了後は入力を無効化して下書きをクリアし、カーソルを出さず、フッターの案内も減らす（Step 2d-D）
 
 ## 返答のスタイル
 

@@ -265,6 +265,8 @@ State・Action・update・Effect とイベントループを作り、Home と Pl
 
 2026-12-11 追記: ギブアップ接続を Step 3（`Effect` / `tokio`）より先に Step 2d として扱うことにし、A（`PlayState::give_up`）と B+C（`Action::GiveUp`、Ctrl+G の keymap / `update` の接続）を実装した。真相表示とフッターなどの UI は Step 2d-D が残る。詳細は `docs/STATUS.md`。
 
+2026-12-12 追記: Step 2d-D（履歴の末尾への真相表示、終了後の入力無効化と下書きクリア、フッター切り替え、カーソル非表示）を実装し、Step 2d が完了した。実装コミットは `app` と `ui` を分けず1件とした。次は Step 3（`Effect` / `tokio`）。詳細は `docs/STATUS.md`。
+
 完了の目安: ハードコードした1問をダミーの回答で最後まで遊べ、Play 画面のスナップショットテストがある。
 
 ### Phase 3: 保存と手動作成
