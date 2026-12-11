@@ -261,6 +261,8 @@ State・Action・update・Effect とイベントループを作り、Home と Pl
 
 2026-12-11 追記: Step 2b-B+C（`Action::Input(char)` / `Action::Backspace`、keymap、`update`）と 2b-D（Ask 入力枠とカーソル、`unicode-width`）を実装し、Step 2b が完了した。詳細は `docs/STATUS.md`。
 
+2026-12-11 追記: Step 2c を 3段階（A: `PlayState::submit_question`、B+C: `Action::SubmitQuestion` / keymap / `update`、ダミー回答は同期固定 `Irrelevant`、D: チャット形式の履歴表示とペア単位のスクロール）に分けて実装し、Step 2c が完了した。詳細は `docs/STATUS.md`。
+
 完了の目安: ハードコードした1問をダミーの回答で最後まで遊べ、Play 画面のスナップショットテストがある。
 
 ### Phase 3: 保存と手動作成
@@ -341,7 +343,7 @@ CI（GitHub Actions など）では `cargo fmt --check`、`cargo clippy --all-ta
 - [ ] 真相の要素をいくつ見つけたかを進捗として表示するか（Phase 5）
 - [ ] 遊んだ履歴（セッション）を保存して、途中から再開できるようにするか（Phase 3 以降）
 - [x] Play の状態を `Screen::Play(PlayState)` に持たせるか、`State.play: Option<PlayState>` にするか（Phase 2 Step 2）→ `Screen::Play(Box<PlayState>)` に決定（2026-12-07。`Box` は `clippy::large_enum_variant` 対策）
-- [ ] Play の文字入力・Backspace・Enter を `Action` にどう載せるか（Phase 2 Step 2b）→ 文字と Backspace は `Action::Input(char)` / `Action::Backspace` に決めた（2026-12-11）。Enter は 2c で決める
+- [x] Play の文字入力・Backspace・Enter を `Action` にどう載せるか（Phase 2 Step 2b）→ `Action::Input(char)` / `Action::Backspace` / `Action::SubmitQuestion` に決めた（2026-12-11）
 - [x] keymap が `&Screen` のままか、`ScreenKind` を導入するか（Phase 2 Step 2b）→ `ScreenKind` を導入し、`to_action` は値で受け取る（2026-12-08）
 - [x] Play の `format!` を毎フレーム呼ぶのを避けるか（Phase 2、今は問題なし）→ `Text` / `Line` で借用のまま組み立てる（2026-12-08）
 - [ ] テーマの配色と、色数の少ない端末への対応（Phase 2、Phase 8）

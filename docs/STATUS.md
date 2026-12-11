@@ -1,14 +1,14 @@
 # 進捗と引き継ぎ
 
 最終更新: 2026-12-11
-最終実装コミット: Step 2b-D の実装コミット（`git log --oneline -1 -- src/ui.rs` で確認）
-テスト: `cargo test` は 63 件 + doctest 2 件。clippy、fmt、`cargo doc` も warning なしで通る。
+最終実装コミット: Step 2c-D の実装コミット（`git log --oneline -1 -- src/ui.rs` で確認）
+テスト: `cargo test` は 70 件 + doctest 2 件。clippy、fmt、`cargo doc` も warning なしで通る。
 
 実装計画は `docs/PLAN.md`。このファイルは「今どこまで終わっていて、次に何をするか」を新しいセッションに引き継ぐためのもの。
 
 ## 現在のフェーズ
 
-**Phase 2（TUI の骨組み）Step 2b 完了。** Phase 0（準備）、Phase 1（ドメイン）、Phase 2 Step 1（`app` の骨格、keymap、Home 画面、イベントループ）、Step 2a（`PlayState`、サンプル問題、Play 画面の描画）、cleanup（`ScreenKind`、Play テキストの `Line` 化、doc 修正）、Step 2b（2b-A: `PlayState` の入力編集、2b-B+C: `Action` / keymap / `update` の接続、2b-D: Ask 入力枠とカーソルの描画）まで完了。次は Step 2c（Enter での質問送信、ダミー回答、履歴表示）。
+**Phase 2（TUI の骨組み）Step 2c 完了。** Phase 0（準備）、Phase 1（ドメイン）、Phase 2 Step 1（`app` の骨格、keymap、Home 画面、イベントループ）、Step 2a（`PlayState`、サンプル問題、Play 画面の描画）、cleanup（`ScreenKind`、Play テキストの `Line` 化、doc 修正）、Step 2b（2b-A: `PlayState` の入力編集、2b-B+C: `Action` / keymap / `update` の接続、2b-D: Ask 入力枠とカーソルの描画）、Step 2c（2c-A: `PlayState::submit_question`、2c-B+C: `Action::SubmitQuestion` と keymap / `update` の接続、ダミー回答は同期固定 `Irrelevant`、2c-D: チャット形式の履歴表示とスクロール）まで完了。次はギブアップを先に扱うか、Step 3（`Effect` / `tokio`）に進むかを相談して決める。
 
 `PuzzleError::InvalidUrl` の追加、`PuzzleId` の UUID 化、Editor の URL 手入力は Phase 3 で実装する。決定は「Phase 1 で決めたこと」に残してある。
 
@@ -219,6 +219,60 @@
 - スナップショットの `Hidden by multi-width symbols: [(5, " "), (7, " ")]` は、全角文字が占有する2マス目の継続セル（空白）を省略した注記で、表示崩れではない。中身が空白以外なら後からの描画による上書きを疑う
 - 長い入力が Ask 枠を超えたときの横スクロールや折り返しは未対応。カーソルは論理位置を指すので枠の外に出得る。2c 以降で扱う
 
+## Phase 2 Step 2c-A で完成したもの
+
+- `src/app/play.rs`
+  - `PlayState::submit_question(answer: Answer) -> Result<(), GameError>`: 入力を clone して `GameSession::record_turn` に渡し、成功したときだけ入力を `clear()` する。doc の `# Errors` は `EmptyQuestion` と `AlreadyFinished` の両方を書く
+- 単体テスト2件: 送信で履歴が増えて（質問文・回答を含む）入力が空になること、空白のみ（全角スペース含む）は `EmptyQuestion` で履歴が増えず入力が保持されること
+- テスト: 65 件 + doctest 2 件。clippy、fmt、`cargo doc` も通る
+- コミットは `app: add PlayState::submit_question` の1件
+- まだ未接続: `Action` / keymap / `update` / UI には繋いでいない。送信の経路はこの時点では画面に出ない
+
+## Phase 2 Step 2c-A で決めたこと
+
+- 空チェックは `update` に重複させず、ドメイン層の `record_turn` の判定に任せる。`PlayState::submit_question` はその結果を伝播させるだけにする
+- 入力は clone して渡し、成功時のみ `clear()` する。失敗時は入力が保持されるため、「空送信では何も起きない」が自然に成り立つ。`std::mem::take` で所有権を移す案は、失敗時に入力を戻す処理が必要になるため見送った
+- 回答はメソッドの引数で受ける。ダミーかどうかの決定は呼び出し側（`update`）に置き、Step 3 で LLM の回答を受け取る形に繋げる
+
+## Phase 2 Step 2c-B+C で完成したもの
+
+- `src/app/mod.rs`
+  - `Action::SubmitQuestion` を追加（doc は `Submit the current input as a question on the Play screen.`）
+  - `update` は `Screen::Play` のときだけ `submit_question(Answer::Irrelevant)` を呼び、返ってきた `Err` は意図的に捨てる。Home では無視する
+- `src/app/keymap.rs`
+  - Play の Enter を `SubmitQuestion` に変換する（Home の Enter は `Select` のまま）。doc にも追記した
+  - 既存テストを改名・更新し、Home と Play の Enter の対比を確かめるようにした
+- `update` の単体テスト3件: 送信で履歴が増えて入力が空になること（質問文とダミー回答 `Irrelevant` を含む）、空送信と空白のみの送信は無視されること、Home では無視されること
+- テスト: 68 件 + doctest 2 件。clippy、fmt、`cargo doc` も通る
+- コミットは `app: add SubmitQuestion action` の1件。`Action` を足すと `update` の match が非網羅になるため、B と C は分けて緑を保てない
+
+## Phase 2 Step 2c-B+C で決めたこと
+
+- `Action` の名前は `SubmitQuestion`。Phase 5 で出る最終解答の送信と区別するため、`Submit` だけの名前は避けた
+- ダミー回答は同期で固定 `Irrelevant`。キーワード判定は中途半端な精度の仕組みになるため作らない。`Effect` と `tokio` は Step 3 のまま据え置く
+- `Err` の破棄は `let _ =` で明示する。空・空白のみ・終了済みは「何もしない」が正しい動きで、入力の保持は `PlayState` 側が保証する
+- Home で無視されることは、状態全体の複製や等価性ではなく、観測可能な値（画面が `Home` のまま、終了していない）が不変であることで確かめる。`State` と `Screen` は `PartialEq` を持たず、`Copy` でもないため、全体の前後比較はしない
+- この層のテストは「`SubmitQuestion` が `PlayState` に届き、ダミー回答が `Irrelevant` であること」を確かめる。`submit_question` 自体は 2c-A のテストで済んでいるため、空白時の入力保持はこの層では重複させない
+
+## Phase 2 Step 2c-D で完成したもの
+
+- `src/ui.rs`
+  - Play のレイアウトを本文 `Length(5)`、履歴枠 `Fill(1)`、Ask 入力枠 `Length(3)`、フッター `Length(1)` の4行にした
+  - 履歴は `Block::bordered().title(" History ")` の枠に、質問を右寄せ、回答を左寄せのチャット形式で描く。各行は借用の `Span::raw` / `Line` で組み立てる
+  - 回答ラベルは `answer_label` で4種の大文字（`YES` / `NO` / `IRRELEVANT` / `PARTIALLY`）に変換する。戻り値は `&'static str`（リテラルから借りるため）、`match` はワイルドカードなしで網羅的に書く
+  - スクロールは、履歴の論理行数（1ターン2行）から「表示できるペア分の偶数行」を引いた分を `Paragraph::scroll` のオフセットにする
+  - フッターに `Enter ask` を足した
+- テスト: `renders_play_screen` と `renders_play_with_japanese_input` のスナップショットを更新（空の履歴枠、新しいフッター）。`renders_play_with_history` と `renders_play_history_scrolls`（8ターン送信し、4ターン目からペア単位で見えること）を新規追加した
+- テスト: 70 件 + doctest 2 件。clippy、fmt、`cargo doc` も通る
+- コミットは `ui: render Play question history` の1件
+
+## Phase 2 Step 2c-D で決めたこと
+
+- 履歴枠は本文と Ask 枠の間に常時表示する。送信前後でレイアウトが跳ねないため。本文自体は今までどおり枠なしで、`Length(5)` 固定（タイトル・空行・問題文が折り返して最大3行まで入る想定）。狭い端末や低い端末への追随は未対応
+- ターン間に空行は入れない。質問と回答の2行を1単位として扱い、スクロール量を表示できるペア分の偶数行に丸めることで、画面の途中でペアが切れないようにした。偶数行に収まらない余りは下端の空行になる
+- スクロール量の計算は論理行数ベースである。長い質問が折り返すと実際の表示行数は論理行数より増えるため、オフセットが小さく最新行の下側が欠けることがある。折り返し込みの正確な計算は後の改善に回す
+- カーソル計算は変更なし。Ask 枠は下部固定なので、日本語入力テストのカーソル位置 `(8, 20)` はそのまま維持された
+
 ## Phase 1 で決めたこと
 
 - 判定の名前: 質問への回答4種は `Answer`（Yes / No / Irrelevant / Partially）、最終解答の判定は `Verdict`（Correct / Close / Incorrect）。PLAN.md も同じ呼び方に更新済み
@@ -246,10 +300,10 @@
 | --- | --- |
 | `src/main.rs` | ログ初期化と `run()` の呼び出し、失敗時の終了 |
 | `src/lib.rs` | `run()`、イベントループ、モジュール宣言 |
-| `src/app/mod.rs` | `Screen`・`ScreenKind`・`MenuItem`・`Action`（`Input` / `Backspace` 含む）・`State`・`update` と状態遷移 |
+| `src/app/mod.rs` | `Screen`・`ScreenKind`・`MenuItem`・`Action`（`Input` / `Backspace` / `SubmitQuestion` 含む）・`State`・`update` と状態遷移 |
 | `src/app/keymap.rs` | `ScreenKind` と `KeyEvent` から `Action` への変換とテスト |
-| `src/app/play.rs` | `PlayState`・サンプル問題と Play の状態 |
-| `src/ui.rs` | Home / Play の描画とスナップショットテスト |
+| `src/app/play.rs` | `PlayState`（入力編集と `submit_question`）・サンプル問題と Play の状態 |
+| `src/ui.rs` | Home / Play の描画（Play は本文・履歴・Ask・フッター）、`answer_label` とスナップショットテスト |
 | `src/logging.rs` | ファイルログの初期化と `LoggingError` |
 | `src/domain/mod.rs` | ドメイン層のモジュール宣言 |
 | `src/domain/puzzle.rs` | `PuzzleId`・`Language`・`Source`・`Puzzle`・`PuzzleError` と検証 |
@@ -263,7 +317,7 @@
 - 終了判定は `State::should_quit()`。`quit` フィールドは private のまま
 - `ListState` は UI の描画ごとに作る。`app::State` には入れない
 - イベントループは `lib.rs`。`app` に移すと `app → ui` の依存が生まれるので、Effect を入れるときに置き場所を再検討する
-- 未使用だった `renders_start_screen.snap` は削除した。現行は `renders_home_screen.snap` と `renders_play_screen.snap`
+- 未使用だった `renders_start_screen.snap` は削除した。現行は Home、Play、日本語入力、履歴あり、履歴スクロールの5つのスナップショット
 - `Screen` は `Box<PlayState>` を持つ。`State` のサイズは小さく、パターンでは deref される
 - `State` と `Screen` は `PartialEq` を持たない。画面の判定は `matches!` を使う
 - `State::screen()` は `&Screen` を返す。`update` では `match &state.screen` と代入を同じ arm に書ける（NLL が効く）
@@ -272,8 +326,11 @@
 - Play のテキストは `Text` / `Line` で借用のまま組み立てる。`format!` は使わない
 - `update` の `Next` / `Previous` / `Select` は Home 限定。Play では無視される（`menu_actions_are_ignored_on_play_screen`）
 - Play の枠は `frame.render_widget(block, frame.area())` を忘れると消える。`INSTA_UPDATE=always` の後は `.snap` を必ず読む
-- Play のフッターはまだ Enter を案内していない（2c）。入力は接続済みで、Ask 枠に表示され、カーソルが入力の末尾に追随する。長い入力の横スクロールは未対応
+- Play のフッターは `Enter ask · Esc back · Ctrl+C quit`。Enter で質問を送信でき、入力は Ask 枠に表示され、カーソルが入力の末尾に追随する。長い入力の横スクロールは未対応
 - Play では文字キー（`q` / `j` / `k` を含む）が `Input` になる。Home 専用のメニューキーは画面で振り分ける。Ctrl / Alt 付き文字は `Input` にならない（Ctrl+C は `Quit`）
+- Enter は画面で割り当てる。Home では `Select`、Play では `SubmitQuestion`。ダミー回答は同期固定の `Irrelevant` で、`update` が `submit_question` に渡す。空白のみの送信は `Err` を捨てて何もしない（入力は保持される）
+- 履歴は質問を右寄せ、回答を左寄せにしたチャット形式。スクロールは質問と回答のペアが切れないよう偶数行単位に丸める。長い質問の折り返し込みの表示行数計算と、狭い・低い端末での本文高さの追随は未対応
+- 回答ラベルは `answer_label` が返す大文字の `&'static str`。色や記号は `ui::theme` を入れる Step 4 で扱う
 - 入力幅とカーソル列は `unicode-width` で計算する（`len()` や `chars().count()` を使わない）。プロンプト幅2は `Span::raw("> ")` と一致させる
 - `TestBackend` のスナップショットはカーソル位置を含まない。位置の検証は `cursor_position()` の assert で行う
 - スナップショットの `Hidden by multi-width symbols` の注記は、全角文字の継続セル（空白）の省略を知らせるもので正常。空白以外が隠れている場合は上書きバグを疑う
@@ -304,32 +361,24 @@ cargo doc --no-deps
 cargo run
 ```
 
-`cargo doc` は warning が出ないことも確認する。`cargo run` は Home で `q` / Esc、どの画面でも Ctrl+C で終了する。Home では `j` / `k` / 矢印で選択、Enter で決定する。Play はタイトルと問題文、Ask 入力枠を表示し、文字を打つと入力が増え、Backspace で消え、カーソルが入力の末尾に来る。Esc で Home に戻る。Enter での質問送信は 2c。
+`cargo doc` は warning が出ないことも確認する。`cargo run` は Home で `q` / Esc、どの画面でも Ctrl+C で終了する。Home では `j` / `k` / 矢印で選択、Enter で決定する。Play はタイトルと問題文、履歴枠、Ask 入力枠を表示し、文字を打つと入力が増え、Backspace で消え、カーソルが入力の末尾に来る。Enter で質問を送信すると履歴に残り、ダミー回答 `IRRELEVANT` が質問の下に左寄せで見える。Esc で Home に戻る。
 
-## 次にやること（Phase 2 Step 2c）
+## 次にやること（Phase 2 Step 2c 完了後）
 
-Step 2b（入力編集と入力欄）は完了。次は Enter での質問送信、ダミー回答、履歴表示。
+Step 2c（Enter での質問送信、ダミー回答、履歴表示）は完了した。次にどちらを先に扱うかは未決定で、実装前に相談する。
 
-1. 設計を決める
-   - Enter を Play でどう `Action` に載せるか（名前と、送信後に `PlayState` の入力をどう扱うか）
-   - ダミー回答の規則（固定の回答を同期で返すか、キーワードで判定するか。`Effect` と `tokio` は Step 3 のままか）
-   - 履歴のレイアウト（本文と履歴の分割、高さの配分、フッターの Enter 案内）
-2. 実装の見込み
-   - keymap: Play の Enter を送信の `Action` に変換する（Home の `Select` とは画面で分ける）
-   - `update`: 入力が空・空白のみなら何もしない。それ以外は `GameSession::record_turn` でダミーの回答と一緒に履歴へ積み、入力を空にする
-   - `ui`: 本文エリアを問題文と履歴に分け、履歴は `Turn` の質問と回答を表示する。フッターに Enter の案内を足す
-3. テストの見込み
-   - keymap: Play の Enter は送信、Home の Enter は `Select` のまま
-   - `update`: 空送信は無視される、送信で履歴が増えて入力が空になる、Home では無効
-   - `ui`: 履歴を含む Play のスナップショット
+1. ギブアップを先に扱う案
+   - `GameSession::give_up` の接続（キー割り当て、`update` の遷移、真相の表示方法）を決める
+   - 2c の残りとして扱うか、Step 3 の後に回すか
+2. Step 3（`Effect` / `tokio`）に進む案
+   - `tokio` の追加、非同期のダミー回答、イベントループの `select!` 化、回答待ちの状態表示を設計する
+   - 質問の記録は「回答が返ってから1回」（方式 A。Phase 1 の決定）のまま、保留中の質問の持ち方を決める
 
-完了の目安: Play で質問を打って Enter を押すと履歴に残り、ダミーの回答が見える。Esc で Home に戻れる。
-
-ギブアップは 2c の残りかこの後に決める。`Effect` と `tokio` は Step 3。ヒントと最終解答の判定は Phase 5。
+ヒントと最終解答の判定は Phase 5。`i18n::Text` と `ui::theme` は Step 4。
 
 ## 残っている小さな改善（任意）
 
-- なし（日本語入力 + カーソル位置のスナップショットは 2b-D で追加済み）
+- 長い質問が折り返したときの履歴スクロール量の正確な計算（2c-D で未対応として切り分け済み）
 
 ## 未決事項
 
@@ -341,8 +390,9 @@ Phase 1 の未決事項はすべて解消した。
 - 手入力 URL: 出典表示用に許可。取得はしない（Phase 3）
 - `GameSession` の所有: `Puzzle` を所有する（呼び出し側が clone して渡す）
 
-Phase 2 Step 1、Step 2a、2a 後の cleanup の未決事項は解消した。2b 以降で決めることは `docs/PLAN.md` の「未決事項」と、実装中に相談する。主なものは次のとおり。
+Phase 2 Step 1、Step 2a、2a 後の cleanup、2b、2c の未決事項は解消した。この後に決めることは `docs/PLAN.md` の「未決事項」と、実装中に相談する。主なものは次のとおり。
 
-- Play の文字入力・Backspace を `Action` にどう載せるか（2b）→ `Action::Input(char)` / `Action::Backspace` で実装済み（2b-B+C）。貼り付け用の `Input(String)` は作らない。Enter をどう載せるかは 2c で決める
-- ダミー回答を同期で返すか、Step 3 で `tokio` を入れるか（2c で決める）
+- Play の文字入力・Backspace・Enter を `Action` にどう載せるか → `Action::Input(char)` / `Action::Backspace` / `Action::SubmitQuestion` で実装済み（2b-B+C、2c-B+C）。貼り付け用の `Input(String)` は作らない
+- ダミー回答を同期で返すか、Step 3 で `tokio` を入れるか → 2c では同期固定 `Irrelevant` とし、非同期化は Step 3 で決める
+- ギブアップを 2c の残りとして先に扱うか、Step 3 の後に回すか
 - `i18n::Text` と `ui::theme` の適用タイミング（Step 4 / Phase 8）
