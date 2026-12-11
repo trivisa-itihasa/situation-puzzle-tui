@@ -1,7 +1,7 @@
 //! State for the Play screen.
 
 use crate::domain::{
-    game::GameSession,
+    game::{Answer, GameError, GameSession},
     puzzle::{Language, Puzzle, PuzzleId, Source},
 };
 
@@ -40,6 +40,18 @@ impl PlayState {
     pub fn backspace(&mut self) {
         self.input.pop();
     }
+
+    /// Records the current input as a turn and clears it on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GameError::EmptyQuestion`] when the input is blank.
+    /// Returns [`GameError::AlreadyFinished`] when the game is already over.
+    pub fn submit_question(&mut self, answer: Answer) -> Result<(), GameError> {
+        self.session.record_turn(self.input.clone(), answer)?;
+        self.input.clear();
+        Ok(())
+    }
 }
 
 /// A sample puzzle used by the Play screen.
@@ -68,7 +80,7 @@ pub fn sample_puzzle() -> Puzzle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::game::GameStatus;
+    use crate::domain::game::{Answer, GameError, GameStatus};
 
     #[test]
     fn new_play_state_starts_a_playing_session() {
@@ -113,5 +125,33 @@ mod tests {
         let mut play = PlayState::new(sample_puzzle());
         play.push_char('あ');
         assert_eq!(play.input(), "あ");
+    }
+
+    #[test]
+    fn submit_question_records_turn_and_clears_input() {
+        let mut play = PlayState::new(sample_puzzle());
+        for c in "Was the man thirsty?".chars() {
+            play.push_char(c);
+        }
+        play.submit_question(Answer::Irrelevant)
+            .expect("non-blank question");
+        assert_eq!(play.session().turns().len(), 1);
+        assert_eq!(play.session().turns()[0].question(), "Was the man thirsty?");
+        assert_eq!(play.session().turns()[0].answer(), Answer::Irrelevant);
+        assert_eq!(play.input(), "");
+    }
+
+    #[test]
+    fn submit_question_rejects_blank_only_question() {
+        let mut play = PlayState::new(sample_puzzle());
+        for c in " \u{3000}  ".chars() {
+            play.push_char(c);
+        }
+        assert_eq!(
+            play.submit_question(Answer::Irrelevant),
+            Err(GameError::EmptyQuestion)
+        );
+        assert!(play.session().turns().is_empty());
+        assert_eq!(play.input(), " \u{3000}  ");
     }
 }
