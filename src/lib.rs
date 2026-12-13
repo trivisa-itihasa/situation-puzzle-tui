@@ -28,7 +28,7 @@ fn run_loop(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()> {
         if let Event::Key(key) = event::read()?
             && let Some(action) = app::keymap::to_action(state.screen().kind(), key)
         {
-            app::update(&mut state, action);
+            let _ = app::update(&mut state, action);
         }
         if state.should_quit() {
             break;

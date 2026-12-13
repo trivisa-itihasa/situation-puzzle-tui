@@ -89,6 +89,13 @@ pub enum Action {
     GiveUp,
 }
 
+/// A side effect `update` asks the event loop to perform.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Effect {
+    /// Ask the questioner and bring the answer back as an action.
+    AskQuestion(String),
+}
+
 /// The state the UI renders and `update` mutates.
 #[derive(Debug)]
 pub struct State {
@@ -143,10 +150,11 @@ impl Default for State {
 /// use situation_puzzle_tui::app::{Action, Screen, State, update};
 ///
 /// let mut state = State::new();
-/// update(&mut state, Action::Select);
+/// assert_eq!(update(&mut state, Action::Select), None);
 /// assert!(matches!(state.screen(), Screen::Play(_)));
 /// ```
-pub fn update(state: &mut State, action: Action) {
+pub fn update(state: &mut State, action: Action) -> Option<Effect> {
+    let mut effect = None;
     match action {
         Action::Quit => state.quit = true,
         Action::Back => match &state.screen {
@@ -185,7 +193,7 @@ pub fn update(state: &mut State, action: Action) {
         }
         Action::SubmitQuestion => {
             if let Screen::Play(play) = &mut state.screen {
-                let _ = play.start_question();
+                effect = play.start_question().map(Effect::AskQuestion);
             }
         }
         Action::AnswerReceived(answer) => {
@@ -199,6 +207,7 @@ pub fn update(state: &mut State, action: Action) {
             }
         }
     }
+    effect
 }
 
 #[cfg(test)]
@@ -222,7 +231,7 @@ mod tests {
     #[test]
     fn selecting_play_starts_a_session() {
         let mut state = State::new();
-        update(&mut state, Action::Select);
+        let _ = update(&mut state, Action::Select);
 
         let play = play(&state);
         assert_eq!(play.session().status(), GameStatus::Playing);
@@ -233,16 +242,16 @@ mod tests {
     #[test]
     fn selecting_quit_quits() {
         let mut state = State::new();
-        update(&mut state, Action::Next);
-        update(&mut state, Action::Select);
+        let _ = update(&mut state, Action::Next);
+        let _ = update(&mut state, Action::Select);
         assert!(state.should_quit());
     }
 
     #[test]
     fn back_on_play_returns_home() {
         let mut state = State::new();
-        update(&mut state, Action::Select);
-        update(&mut state, Action::Back);
+        let _ = update(&mut state, Action::Select);
+        let _ = update(&mut state, Action::Back);
         assert!(matches!(state.screen(), Screen::Home));
         assert!(!state.should_quit());
     }
@@ -250,34 +259,34 @@ mod tests {
     #[test]
     fn back_on_home_quits() {
         let mut state = State::new();
-        update(&mut state, Action::Back);
+        let _ = update(&mut state, Action::Back);
         assert!(state.should_quit());
     }
 
     #[test]
     fn next_cycles_through_menu_items() {
         let mut state = State::new();
-        update(&mut state, Action::Next);
+        let _ = update(&mut state, Action::Next);
         assert_eq!(state.selected(), MenuItem::Quit);
-        update(&mut state, Action::Next);
+        let _ = update(&mut state, Action::Next);
         assert_eq!(state.selected(), MenuItem::Play);
     }
 
     #[test]
     fn previous_cycles_through_menu_items() {
         let mut state = State::new();
-        update(&mut state, Action::Previous);
+        let _ = update(&mut state, Action::Previous);
         assert_eq!(state.selected(), MenuItem::Quit);
-        update(&mut state, Action::Previous);
+        let _ = update(&mut state, Action::Previous);
         assert_eq!(state.selected(), MenuItem::Play);
     }
 
     #[test]
     fn reopening_play_after_back_starts_a_fresh_session() {
         let mut state = State::new();
-        update(&mut state, Action::Select);
-        update(&mut state, Action::Back);
-        update(&mut state, Action::Select);
+        let _ = update(&mut state, Action::Select);
+        let _ = update(&mut state, Action::Back);
+        let _ = update(&mut state, Action::Select);
 
         assert!(play(&state).session().turns().is_empty(), "no turns yet");
     }
@@ -285,16 +294,16 @@ mod tests {
     #[test]
     fn quit_action_quits_from_play_screen() {
         let mut state = State::new();
-        update(&mut state, Action::Select);
-        update(&mut state, Action::Quit);
+        let _ = update(&mut state, Action::Select);
+        let _ = update(&mut state, Action::Quit);
         assert!(state.should_quit());
     }
 
     #[test]
     fn menu_actions_are_ignored_on_play_screen() {
         let mut state = State::new();
-        update(&mut state, Action::Select);
-        update(&mut state, Action::Next);
+        let _ = update(&mut state, Action::Select);
+        let _ = update(&mut state, Action::Next);
         assert!(matches!(state.screen(), Screen::Play(_)));
         assert_eq!(state.selected(), MenuItem::Play);
     }
@@ -303,20 +312,20 @@ mod tests {
     fn screen_kind_reports_the_screen() {
         let mut state = State::new();
         assert_eq!(state.screen().kind(), ScreenKind::Home);
-        update(&mut state, Action::Select);
+        let _ = update(&mut state, Action::Select);
         assert_eq!(state.screen().kind(), ScreenKind::Play);
     }
 
     #[test]
     fn input_and_backspace_edit_the_input_on_play() {
         let mut state = State::new();
-        update(&mut state, Action::Select);
+        let _ = update(&mut state, Action::Select);
 
-        update(&mut state, Action::Input('a'));
-        update(&mut state, Action::Input('b'));
+        let _ = update(&mut state, Action::Input('a'));
+        let _ = update(&mut state, Action::Input('b'));
         assert_eq!(play(&state).input(), "ab");
 
-        update(&mut state, Action::Backspace);
+        let _ = update(&mut state, Action::Backspace);
         assert_eq!(play(&state).input(), "a");
     }
 
@@ -324,8 +333,8 @@ mod tests {
     fn input_and_backspace_are_ignored_on_home() {
         let mut state = State::new();
 
-        update(&mut state, Action::Input('a'));
-        update(&mut state, Action::Backspace);
+        let _ = update(&mut state, Action::Input('a'));
+        let _ = update(&mut state, Action::Backspace);
 
         assert!(matches!(state.screen(), Screen::Home));
         assert!(!state.should_quit());
@@ -334,38 +343,41 @@ mod tests {
     #[test]
     fn submit_question_records_turn_and_clears_input() {
         let mut state = State::new();
-        update(&mut state, Action::Select);
+        let _ = update(&mut state, Action::Select);
 
-        update(&mut state, Action::Input('a'));
-        update(&mut state, Action::SubmitQuestion);
-        update(&mut state, Action::AnswerReceived(Answer::Irrelevant));
+        let _ = update(&mut state, Action::Input('a'));
+        assert_eq!(
+            update(&mut state, Action::SubmitQuestion),
+            Some(Effect::AskQuestion("a".to_owned()))
+        );
+        let _ = update(&mut state, Action::AnswerReceived(Answer::Irrelevant));
         assert_eq!(play(&state).session().turns().len(), 1);
         assert_eq!(play(&state).session().turns()[0].question(), "a");
         assert_eq!(
             play(&state).session().turns()[0].answer(),
             Answer::Irrelevant
         );
-        assert!(play(&state).input().is_empty());
+        assert_eq!(play(&state).input(), "");
     }
 
     #[test]
     fn submit_question_ignores_blank_question() {
         let mut state = State::new();
-        update(&mut state, Action::Select);
+        let _ = update(&mut state, Action::Select);
 
-        update(&mut state, Action::SubmitQuestion);
-        assert!(play(&state).session().turns().is_empty());
+        let _ = update(&mut state, Action::SubmitQuestion);
+        assert_eq!(play(&state).session().turns(), []);
 
-        update(&mut state, Action::Input(' '));
-        update(&mut state, Action::Input('\u{3000}'));
-        update(&mut state, Action::SubmitQuestion);
-        assert!(play(&state).session().turns().is_empty());
+        let _ = update(&mut state, Action::Input(' '));
+        let _ = update(&mut state, Action::Input('\u{3000}'));
+        let _ = update(&mut state, Action::SubmitQuestion);
+        assert_eq!(play(&state).session().turns(), []);
     }
 
     #[test]
     fn submit_question_is_ignored_on_home() {
         let mut state = State::new();
-        update(&mut state, Action::SubmitQuestion);
+        let _ = update(&mut state, Action::SubmitQuestion);
         assert!(matches!(state.screen(), Screen::Home));
         assert!(!state.should_quit());
     }
@@ -373,8 +385,8 @@ mod tests {
     #[test]
     fn give_up_action_ends_the_session_on_play() {
         let mut state = State::new();
-        update(&mut state, Action::Select);
-        update(&mut state, Action::GiveUp);
+        let _ = update(&mut state, Action::Select);
+        let _ = update(&mut state, Action::GiveUp);
         assert_eq!(play(&state).session().status(), GameStatus::GaveUp);
         assert!(!state.should_quit());
     }
@@ -382,7 +394,7 @@ mod tests {
     #[test]
     fn give_up_is_ignored_on_home() {
         let mut state = State::new();
-        update(&mut state, Action::GiveUp);
+        let _ = update(&mut state, Action::GiveUp);
         assert!(matches!(state.screen(), Screen::Home));
         assert!(!state.should_quit());
     }

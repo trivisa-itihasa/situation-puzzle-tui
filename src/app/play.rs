@@ -55,18 +55,6 @@ impl PlayState {
         self.input.pop();
     }
 
-    /// Records the current input as a turn and clears it on success.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`GameError::EmptyQuestion`] when the input is blank.
-    /// Returns [`GameError::AlreadyFinished`] when the game is already over.
-    pub fn submit_question(&mut self, answer: Answer) -> Result<(), GameError> {
-        self.session.record_turn(self.input.clone(), answer)?;
-        self.input.clear();
-        Ok(())
-    }
-
     /// Ends the game as given up.
     ///
     /// # Errors
@@ -189,34 +177,6 @@ mod tests {
     }
 
     #[test]
-    fn submit_question_records_turn_and_clears_input() {
-        let mut play = PlayState::new(sample_puzzle());
-        for c in "Was the man thirsty?".chars() {
-            play.push_char(c);
-        }
-        play.submit_question(Answer::Irrelevant)
-            .expect("non-blank question");
-        assert_eq!(play.session().turns().len(), 1);
-        assert_eq!(play.session().turns()[0].question(), "Was the man thirsty?");
-        assert_eq!(play.session().turns()[0].answer(), Answer::Irrelevant);
-        assert_eq!(play.input(), "");
-    }
-
-    #[test]
-    fn submit_question_rejects_blank_only_question() {
-        let mut play = PlayState::new(sample_puzzle());
-        for c in " \u{3000}  ".chars() {
-            play.push_char(c);
-        }
-        assert_eq!(
-            play.submit_question(Answer::Irrelevant),
-            Err(GameError::EmptyQuestion)
-        );
-        assert!(play.session().turns().is_empty());
-        assert_eq!(play.input(), " \u{3000}  ");
-    }
-
-    #[test]
     fn give_up_ends_the_session() {
         let mut play = PlayState::new(sample_puzzle());
         play.give_up().expect("first give up");
@@ -235,7 +195,7 @@ mod tests {
         let mut play = PlayState::new(sample_puzzle());
         play.push_char('a');
         play.give_up().expect("first give up");
-        assert!(play.input().is_empty());
+        assert_eq!(play.input(), "");
     }
 
     #[test]
@@ -243,7 +203,7 @@ mod tests {
         let mut play = PlayState::new(sample_puzzle());
         play.give_up().expect("first give up");
         play.push_char('a');
-        assert!(play.input().is_empty());
+        assert_eq!(play.input(), "");
     }
 
     #[test]
@@ -252,8 +212,8 @@ mod tests {
         play.push_char('a');
         assert_eq!(play.start_question(), Some("a".to_owned()));
         assert!(play.is_waiting());
-        assert!(play.input().is_empty());
-        assert!(play.session().turns().is_empty());
+        assert_eq!(play.input(), "");
+        assert_eq!(play.session().turns(), []);
     }
 
     #[test]
@@ -309,7 +269,7 @@ mod tests {
         let mut play = PlayState::new(sample_puzzle());
         play.record_answer(Answer::Irrelevant)
             .expect("valid answer");
-        assert!(play.session().turns().is_empty());
+        assert_eq!(play.session().turns(), []);
     }
 
     #[test]
@@ -321,6 +281,6 @@ mod tests {
         assert!(!play.is_waiting());
         play.record_answer(Answer::Yes)
             .expect("no pending question");
-        assert!(play.session().turns().is_empty());
+        assert_eq!(play.session().turns(), []);
     }
 }

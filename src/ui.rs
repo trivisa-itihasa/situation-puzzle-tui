@@ -158,7 +158,7 @@ mod tests {
     #[test]
     fn renders_play_screen() {
         let mut state = State::new();
-        update(&mut state, Action::Select);
+        let _ = update(&mut state, Action::Select);
 
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal.draw(|frame| render(frame, &state)).unwrap();
@@ -168,9 +168,9 @@ mod tests {
     #[test]
     fn renders_play_with_japanese_input() {
         let mut state = State::new();
-        update(&mut state, Action::Select);
-        update(&mut state, Action::Input('あ'));
-        update(&mut state, Action::Input('い'));
+        let _ = update(&mut state, Action::Select);
+        let _ = update(&mut state, Action::Input('あ'));
+        let _ = update(&mut state, Action::Input('い'));
 
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal.draw(|frame| render(frame, &state)).unwrap();
@@ -185,14 +185,14 @@ mod tests {
     #[test]
     fn renders_play_with_history() {
         let mut state = State::new();
-        update(&mut state, Action::Select);
+        let _ = update(&mut state, Action::Select);
 
         for question in ["Question 1?", "Question 2?"] {
             for c in question.chars() {
-                update(&mut state, Action::Input(c));
+                let _ = update(&mut state, Action::Input(c));
             }
-            update(&mut state, Action::SubmitQuestion);
-            update(&mut state, Action::AnswerReceived(Answer::Irrelevant));
+            let _ = update(&mut state, Action::SubmitQuestion);
+            let _ = update(&mut state, Action::AnswerReceived(Answer::Irrelevant));
         }
 
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
@@ -203,15 +203,15 @@ mod tests {
     #[test]
     fn renders_play_history_scrolls() {
         let mut state = State::new();
-        update(&mut state, Action::Select);
+        let _ = update(&mut state, Action::Select);
 
         for i in 1..=8 {
             let question = format!("Question {i}?");
             for c in question.chars() {
-                update(&mut state, Action::Input(c));
+                let _ = update(&mut state, Action::Input(c));
             }
-            update(&mut state, Action::SubmitQuestion);
-            update(&mut state, Action::AnswerReceived(Answer::Irrelevant));
+            let _ = update(&mut state, Action::SubmitQuestion);
+            let _ = update(&mut state, Action::AnswerReceived(Answer::Irrelevant));
         }
 
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
@@ -222,9 +222,9 @@ mod tests {
     #[test]
     fn renders_play_after_give_up() {
         let mut state = State::new();
-        update(&mut state, Action::Select);
-        update(&mut state, Action::Input('a'));
-        update(&mut state, Action::GiveUp);
+        let _ = update(&mut state, Action::Select);
+        let _ = update(&mut state, Action::Input('a'));
+        let _ = update(&mut state, Action::GiveUp);
 
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal.draw(|frame| render(frame, &state)).unwrap();
