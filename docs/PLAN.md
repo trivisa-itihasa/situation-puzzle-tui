@@ -267,6 +267,8 @@ State・Action・update・Effect とイベントループを作り、Home と Pl
 
 2026-12-12 追記: Step 2d-D（履歴の末尾への真相表示、終了後の入力無効化と下書きクリア、フッター切り替え、カーソル非表示）を実装し、Step 2d が完了した。実装コミットは `app` と `ui` を分けず1件とした。次は Step 3（`Effect` / `tokio`）。詳細は `docs/STATUS.md`。
 
+2026-12-14 追記: Step 3a（`Effect` 導入の準備）を2段階（3a-1: `PlayState` の保留中の質問 `PendingRequest` と `Action::AnswerReceived`、3a-2: `update` が `Option<Effect>` を返す形と旧 `submit_question` の削除）で実装した。回答待ち中の入力は可能で、ギブアップもできる。`tokio` の導入と `Effect` の実行は Step 3b、回答待ちの表示は Step 3c で行う。詳細は `docs/STATUS.md`。
+
 完了の目安: ハードコードした1問をダミーの回答で最後まで遊べ、Play 画面のスナップショットテストがある。
 
 ### Phase 3: 保存と手動作成

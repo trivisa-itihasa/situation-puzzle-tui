@@ -1,14 +1,14 @@
 # 進捗と引き継ぎ
 
-最終更新: 2026-12-12
-最終実装コミット: Step 2d-D の実装コミット（`git log --oneline -1 -- src/ui.rs` で確認）
-テスト: `cargo test` は 78 件 + doctest 2 件。clippy、fmt、`cargo doc` も warning なしで通る。
+最終更新: 2026-12-14
+最終実装コミット: Step 3a-2 の実装コミット（`git log --oneline -1 -- src/app/mod.rs` で確認）
+テスト: `cargo test` は 83 件 + doctest 2 件。clippy、fmt、`cargo doc` も warning なしで通る。
 
 実装計画は `docs/PLAN.md`。このファイルは「今どこまで終わっていて、次に何をするか」を新しいセッションに引き継ぐためのもの。
 
 ## 現在のフェーズ
 
-**Phase 2（TUI の骨組み）Step 2d（ギブアップ接続）完了。** Phase 0（準備）、Phase 1（ドメイン）、Phase 2 Step 1（`app` の骨格、keymap、Home 画面、イベントループ）、Step 2a（`PlayState`、サンプル問題、Play 画面の描画）、cleanup（`ScreenKind`、Play テキストの `Line` 化、doc 修正）、Step 2b（2b-A: `PlayState` の入力編集、2b-B+C: `Action` / keymap / `update` の接続、2b-D: Ask 入力枠とカーソルの描画）、Step 2c（2c-A: `PlayState::submit_question`、2c-B+C: `Action::SubmitQuestion` と keymap / `update` の接続、ダミー回答は同期固定 `Irrelevant`、2c-D: チャット形式の履歴表示とスクロール）、Step 2d（2d-A: `PlayState::give_up`、2d-B+C: `Action::GiveUp` と Ctrl+G の keymap / `update` の接続、2d-D: 真相表示とフッター、終了後の入力欄の扱い）まで完了。次は Step 3（`Effect` / `tokio`）に進む。
+**Phase 2（TUI の骨組み）Step 2d（ギブアップ接続）完了。** Phase 0（準備）、Phase 1（ドメイン）、Phase 2 Step 1（`app` の骨格、keymap、Home 画面、イベントループ）、Step 2a（`PlayState`、サンプル問題、Play 画面の描画）、cleanup（`ScreenKind`、Play テキストの `Line` 化、doc 修正）、Step 2b（2b-A: `PlayState` の入力編集、2b-B+C: `Action` / keymap / `update` の接続、2b-D: Ask 入力枠とカーソルの描画）、Step 2c（2c-A: `PlayState::submit_question`、2c-B+C: `Action::SubmitQuestion` と keymap / `update` の接続、ダミー回答は同期固定 `Irrelevant`、2c-D: チャット形式の履歴表示とスクロール）、Step 2d（2d-A: `PlayState::give_up`、2d-B+C: `Action::GiveUp` と Ctrl+G の keymap / `update` の接続、2d-D: 真相表示とフッター、終了後の入力欄の扱い）、Step 3a（3a-1: `PlayState` の保留中の質問と `Action::AnswerReceived`、3a-2: `update` が `Option<Effect>` を返す形と旧 `submit_question` の削除）まで完了。次は Step 3b（`tokio` 導入と非同期イベントループ）に進む。Step 3a 時点では `Effect` はまだ実行されていないため、実アプリで質問を送信しても回答は返らない（Step 3b で接続する）。
 
 `PuzzleError::InvalidUrl` の追加、`PuzzleId` の UUID 化、Editor の URL 手入力は Phase 3 で実装する。決定は「Phase 1 で決めたこと」に残してある。
 
@@ -333,6 +333,48 @@
 - 履歴が多い状態で終了すると、真相ブロック3行で合計が奇数になり、スクロール量が奇数になって画面の上端でペアが切れることが判明した。これは「残っている小さな改善」に切り分けた
 - コミットは `app` と `ui` に分けず1件にした。Step 2d-D は画面上の変化と入力ロックが一体のステップのため
 
+## Phase 2 Step 3a-1 で完成したもの（保留中の質問）
+
+- `src/app/play.rs`
+  - `enum PendingRequest { None, Question(String) }`（private）と `pending` フィールドを追加した。初期値は `None`
+  - `is_waiting()`: 保留中の質問があるかを `matches!` で判定する
+  - `start_question() -> Option<String>`: 終了済み・回答待ち中・空白のみのときは `None`。それ以外は入力を trim して保留に入れ、入力欄をクリアし、質問文字列を返す
+  - `record_answer(answer)`: `std::mem::replace` で保留を取り出してから記録する。保留なしなら `Ok(())` で何もしない。現在の入力欄には触らないため、待ち中に打った下書きが残る
+  - `give_up()`: 成功時に保留もクリアする（下書きのクリアは従来どおり）
+  - 単体テスト7件: 送信で保留と入力クリア、空白の拒否、待ち中の2回目無視、記録と待ち状態の終了、待ち中の下書き保持、保留なしでの無操作、ギブアップでの保留クリア
+- `src/app/mod.rs`
+  - `Action::AnswerReceived(Answer)` を追加した（`Answer` は `Copy` のため `Action` の derive はそのまま）
+  - `SubmitQuestion` は `start_question()` の呼び出しに、`AnswerReceived` は `record_answer()` の呼び出しに置き換えた。どちらも `Err` や戻り値は `let _ =` で捨てている（`Effect` 化は 3a-2）
+- `src/ui.rs`: 履歴系のスナップショットテストで、`SubmitQuestion` の後に `AnswerReceived(Answer::Irrelevant)` を挟むよう更新した
+- コミットは `app: keep pending question until the answer arrives` の1件
+
+## Phase 2 Step 3a-1 で決めたこと
+
+- 回答待ちの持ち方は `Option<String>` ではなく `enum PendingRequest`（案 A）にした。Phase 5 で「ヒント待ち」「解答判定待ち」が増えたときも、バリアントを足せば排他状態を保てる
+- 回答待ち中は Enter（2回目の送信）を無視する。入力欄は打てるままにし、回答が返っても下書きは消えない（`record_answer` は入力に触らない）
+- 回答待ち中もギブアップ（Ctrl+G）できる。`give_up` が保留をクリアし、遅れて届く回答は「保留なし」として無視される。保留なしの `record_answer` はエラーではなく `Ok(())` で無視する形にした
+- 質問の記録は「回答が返ってから1回」（方式 A。Phase 1 の決定）のまま。送信時に `record_turn` は呼ばない
+
+## Phase 2 Step 3a-2 で完成したもの（`Effect`）
+
+- `src/app/mod.rs`
+  - `enum Effect { AskQuestion(String) }` を追加した。`Debug + Clone + PartialEq + Eq`（テストで戻り値を `assert_eq!` するため）
+  - `update` の戻り値を `Option<Effect>` にした。`let mut effect = None;` を置き、`SubmitQuestion` の arm だけが `start_question().map(Effect::AskQuestion)` を入れ、最後に `effect` を返す形にした。他の arm は変更なし
+  - doctest を `assert_eq!(update(&mut state, Action::Select), None);` に更新した
+  - 送信テストで `Some(Effect::AskQuestion("a".to_owned()))` が返ることを assert するようにした
+- `src/lib.rs`: 呼び出しを `let _ = app::update(&mut state, action);` にした。`Effect` の実行はまだ入れていないため、現時点では捨てている
+- `src/ui.rs` と `src/app/mod.rs` のテスト: 裸の `update(...)` 文をすべて `let _ = update(...);` に統一した
+- `src/app/play.rs`: 旧 `submit_question(answer)` とその単体テスト2件を削除した（同期ダミー回答の経路の撤去）
+- clippy の `assert_is_empty` 10件を `assert_eq!(...)` の形に直した（新規テスト分も含む）
+- テスト: 83 件 + doctest 2 件。clippy と fmt も通る
+- コミットは `app: return an ask-question effect from update` の1件
+
+## Phase 2 Step 3a-2 で決めたこと
+
+- `update` の戻り値は `Vec<Effect>` ではなく `Option<Effect>` にした（副作用は高々1つ。2つ目が出てきたら `Vec` へ変える）
+- `Effect` はデータとして返すだけにし、実行（少し待ってからダミー回答を返す）は Step 3b のイベントループで行う。Step 3a 時点の実アプリでは、質問を送信しても回答は返らず、ギブアップか画面遷移まで回答待ちのままになる
+- テスト側の `let _ = update(...);` への変換は、行頭アンカーの置換で行った。関数定義や doctest、修飾付き呼び出しには触れない形で、結果はテスト内だけに効いた
+
 ## Phase 1 で決めたこと
 
 - 判定の名前: 質問への回答4種は `Answer`（Yes / No / Irrelevant / Partially）、最終解答の判定は `Verdict`（Correct / Close / Incorrect）。PLAN.md も同じ呼び方に更新済み
@@ -360,9 +402,9 @@
 | --- | --- |
 | `src/main.rs` | ログ初期化と `run()` の呼び出し、失敗時の終了 |
 | `src/lib.rs` | `run()`、イベントループ、モジュール宣言 |
-| `src/app/mod.rs` | `Screen`・`ScreenKind`・`MenuItem`・`Action`（`Input` / `Backspace` / `SubmitQuestion` / `GiveUp` 含む）・`State`・`update` と状態遷移 |
+| `src/app/mod.rs` | `Screen`・`ScreenKind`・`MenuItem`・`Action`（`Input` / `Backspace` / `SubmitQuestion` / `AnswerReceived` / `GiveUp` 含む）・`Effect`・`State`・`update`（`Option<Effect>` を返す）と状態遷移 |
 | `src/app/keymap.rs` | `ScreenKind` と `KeyEvent` から `Action` への変換とテスト（Play では Ctrl+G が `GiveUp`） |
-| `src/app/play.rs` | `PlayState`（入力編集と終了後のガード、`submit_question`、`give_up`（成功時に下書きをクリア））・サンプル問題と Play の状態 |
+| `src/app/play.rs` | `PlayState`（入力編集と終了後のガード、`PendingRequest` の保留、`start_question` / `record_answer`、`give_up`（成功時に下書きと保留をクリア））・サンプル問題と Play の状態 |
 | `src/ui.rs` | Home / Play の描画（Play は本文・履歴・Ask・フッター、終了時は履歴末尾に真相表示）、`answer_label` とスナップショットテスト |
 | `src/logging.rs` | ファイルログの初期化と `LoggingError` |
 | `src/domain/mod.rs` | ドメイン層のモジュール宣言 |
@@ -388,7 +430,7 @@
 - Play の枠は `frame.render_widget(block, frame.area())` を忘れると消える。`INSTA_UPDATE=always` の後は `.snap` を必ず読む
 - Play のフッターはプレイ中が `Enter ask · Ctrl+G give up · Esc back · Ctrl+C quit`。Enter で質問を送信でき、入力は Ask 枠に表示され、カーソルが入力の末尾に追随する。終了後は `Esc back · Ctrl+C quit` に切り替わる。長い入力の横スクロールは未対応
 - Play では文字キー（`q` / `j` / `k` を含む）が `Input` になる。Home 専用のメニューキーは画面で振り分ける。Ctrl / Alt 付き文字は `Input` にならない（Ctrl+C は `Quit`）
-- Enter は画面で割り当てる。Home では `Select`、Play では `SubmitQuestion`。ダミー回答は同期固定の `Irrelevant` で、`update` が `submit_question` に渡す。空白のみの送信は `Err` を捨てて何もしない（入力は保持される）
+- Enter は画面で割り当てる。Home では `Select`、Play では `SubmitQuestion`。送信は `PlayState::start_question` が保留に入れ、`update` は `Effect::AskQuestion` として返す（3a-1 / 3a-2）。記録は回答到着後の `AnswerReceived` で行う。空白のみの送信や回答待ち中の送信は何もしない（入力は保持される）。旧来の同期ダミー回答（`update` がその場で記録する形）は撤去した
 - 履歴は質問を右寄せ、回答を左寄せにしたチャット形式。スクロールは質問と回答のペアが切れないよう偶数行単位に丸める。長い質問の折り返し込みの表示行数計算と、狭い・低い端末での本文高さの追随は未対応
 - 回答ラベルは `answer_label` が返す大文字の `&'static str`。色や記号は `ui::theme` を入れる Step 4 で扱う
 - Ctrl+G でギブアップできる（`Action::GiveUp`、確認画面なし）。終了時は履歴の末尾に真相が表示され、入力は `PlayState` で無効化され（`push_char` / `backspace` が `Playing` 以外を無視する）、ギブアップ時に下書きもクリアされる。カーソルも出ず、フッターの案内も減る。`finished` は `status() != Playing` なので `Solved` 後も同じ扱いになる想定
@@ -423,16 +465,17 @@ cargo doc --no-deps
 cargo run
 ```
 
-`cargo doc` は warning が出ないことも確認する。`cargo run` は Home で `q` / Esc、どの画面でも Ctrl+C で終了する。Home では `j` / `k` / 矢印で選択、Enter で決定する。Play はタイトルと問題文、履歴枠、Ask 入力枠を表示し、文字を打つと入力が増え、Backspace で消え、カーソルが入力の末尾に来る。Enter で質問を送信すると履歴に残り、ダミー回答 `IRRELEVANT` が質問の下に左寄せで見える。Ctrl+G でギブアップすると、履歴の末尾に `Solution:` と真相が表示され、入力欄は無効化されてカーソルも消え、フッターが `Esc back · Ctrl+C quit` になる。Esc で Home に戻る。
+`cargo doc` は warning が出ないことも確認する。`cargo run` は Home で `q` / Esc、どの画面でも Ctrl+C で終了する。Home では `j` / `k` / 矢印で選択、Enter で決定する。Play はタイトルと問題文、履歴枠、Ask 入力枠を表示し、文字を打つと入力が増え、Backspace で消え、カーソルが入力の末尾に来る。Enter で質問を送信すると保留に入って入力欄はクリアされるが、Step 3a 時点では `Effect` がまだ実行されないため回答は返らない（Step 3b で接続する。テストでは `AnswerReceived` を直接送って履歴への記録を確認している）。Ctrl+G でギブアップすると、履歴の末尾に `Solution:` と真相が表示され、入力欄は無効化されてカーソルも消え、フッターが `Esc back · Ctrl+C quit` になる。Esc で Home に戻る。
 
-## 次にやること（Phase 2 Step 2d 完了後）
+## 次にやること（Phase 2 Step 3a 完了後）
 
-Step 2d（ギブアップ接続）の A / B+C / D は完了し、Step 2d は閉じた。次は Step 3 へ進む。
+Step 3a（3a-1: 保留中の質問、3a-2: `Effect`）は完了した。次は Step 3b へ進む。
 
-1. Step 3（`Effect` / `tokio`）
-   - `tokio` の追加、非同期のダミー回答、イベントループの `select!` 化、回答待ちの状態表示を設計する
-   - 質問の記録は「回答が返ってから1回」（方式 A。Phase 1 の決定）のまま、保留中の質問の持ち方を決める
-   - 回答待ち中にギブアップできるかも含めて決める
+1. Step 3b（`tokio` 導入と非同期イベントループ）
+   - `tokio` の追加（必要なら `crossterm` の `event-stream` と `futures`）。イベントループを `tokio::select!` 化し、描画、キー入力、`Effect` の実行結果（`Action::AnswerReceived`）を1つのループで回す
+   - ダミーの出題者は少し待ってから決まった回答（`Irrelevant`）を返す。質問の記録は「回答が返ってから1回」（方式 A。Phase 1 の決定）のまま
+2. Step 3c（回答待ちの状態表示）
+   - `PlayState::is_waiting()` を使って、回答待ち中に `Thinking...` などを表示する
 
 ヒントと最終解答の判定は Phase 5。`i18n::Text` と `ui::theme` は Step 4。
 
@@ -454,6 +497,6 @@ Phase 1 の未決事項はすべて解消した。
 Phase 2 Step 1、Step 2a、2a 後の cleanup、2b、2c の未決事項は解消した。この後に決めることは `docs/PLAN.md` の「未決事項」と、実装中に相談する。主なものは次のとおり。
 
 - Play の文字入力・Backspace・Enter を `Action` にどう載せるか → `Action::Input(char)` / `Action::Backspace` / `Action::SubmitQuestion` で実装済み（2b-B+C、2c-B+C）。貼り付け用の `Input(String)` は作らない。ギブアップは `Action::GiveUp`（Ctrl+G）で実装済み（2d-B+C）
-- ダミー回答を同期で返すか、Step 3 で `tokio` を入れるか → 2c では同期固定 `Irrelevant` とし、非同期化は Step 3 で決める
-- ギブアップを 2c の残りとして先に扱うか、Step 3 の後に回すか → Step 3 より先に Step 2d として扱うことに決定（2026-12-11）。2d-A / B+C / D は完了し、Step 2d は閉じた。次は Step 3
+- ダミー回答を同期で返すか、Step 3 で `tokio` を入れるか → 2c では同期固定 `Irrelevant` とし、非同期化は Step 3 で決めることにした。Step 3a で `Effect` 化まで完了し、実行（`tokio`）は Step 3b で接続する
+- ギブアップを 2c の残りとして先に扱うか、Step 3 の後に回すか → Step 3 より先に Step 2d として扱うことに決定（2026-12-11）。2d-A / B+C / D は完了し、Step 2d は閉じた。次は Step 3b
 - `i18n::Text` と `ui::theme` の適用タイミング（Step 4 / Phase 8）
