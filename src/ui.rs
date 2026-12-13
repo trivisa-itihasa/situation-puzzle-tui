@@ -143,6 +143,7 @@ fn answer_label(answer: Answer) -> &'static str {
 mod tests {
     use super::render;
     use crate::app::{Action, State, update};
+    use crate::ui::Answer;
     use ratatui::layout::Position;
     use ratatui::{Terminal, backend::TestBackend};
 
@@ -191,6 +192,7 @@ mod tests {
                 update(&mut state, Action::Input(c));
             }
             update(&mut state, Action::SubmitQuestion);
+            update(&mut state, Action::AnswerReceived(Answer::Irrelevant));
         }
 
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
@@ -209,6 +211,7 @@ mod tests {
                 update(&mut state, Action::Input(c));
             }
             update(&mut state, Action::SubmitQuestion);
+            update(&mut state, Action::AnswerReceived(Answer::Irrelevant));
         }
 
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();

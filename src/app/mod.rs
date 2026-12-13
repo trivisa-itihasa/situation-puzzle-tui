@@ -83,6 +83,8 @@ pub enum Action {
     Backspace,
     /// Submit the current input as a question on the Play screen.
     SubmitQuestion,
+    /// An answer arrived for the pending question on the Play screen.
+    AnswerReceived(Answer),
     /// Give up on the Play screen.
     GiveUp,
 }
@@ -183,7 +185,12 @@ pub fn update(state: &mut State, action: Action) {
         }
         Action::SubmitQuestion => {
             if let Screen::Play(play) = &mut state.screen {
-                let _ = play.submit_question(Answer::Irrelevant);
+                let _ = play.start_question();
+            }
+        }
+        Action::AnswerReceived(answer) => {
+            if let Screen::Play(play) = &mut state.screen {
+                let _ = play.record_answer(answer);
             }
         }
         Action::GiveUp => {
@@ -331,6 +338,7 @@ mod tests {
 
         update(&mut state, Action::Input('a'));
         update(&mut state, Action::SubmitQuestion);
+        update(&mut state, Action::AnswerReceived(Answer::Irrelevant));
         assert_eq!(play(&state).session().turns().len(), 1);
         assert_eq!(play(&state).session().turns()[0].question(), "a");
         assert_eq!(

@@ -5,11 +5,18 @@ use crate::domain::{
     puzzle::{Language, Puzzle, PuzzleId, Source},
 };
 
+#[derive(Debug)]
+enum PendingRequest {
+    None,
+    Question(String),
+}
+
 /// Everything the Play screen needs to render and handle keys.
 #[derive(Debug)]
 pub struct PlayState {
     session: GameSession,
     input: String,
+    pending: PendingRequest,
 }
 
 impl PlayState {
@@ -18,6 +25,7 @@ impl PlayState {
         Self {
             session: GameSession::new(puzzle),
             input: String::new(),
+            pending: PendingRequest::None,
         }
     }
 
@@ -67,7 +75,43 @@ impl PlayState {
     pub fn give_up(&mut self) -> Result<(), GameError> {
         self.session.give_up()?;
         self.input.clear();
+        self.pending = PendingRequest::None;
         Ok(())
+    }
+
+    /// Whether the session is waiting for an answer.
+    pub fn is_waiting(&self) -> bool {
+        matches!(self.pending, PendingRequest::Question(_))
+    }
+
+    /// Throws question to the LLM.
+    pub fn start_question(&mut self) -> Option<String> {
+        if (self.session.status() != GameStatus::Playing)
+            || matches!(self.pending, PendingRequest::Question(_))
+        {
+            return None;
+        }
+        let question = self.input.trim().to_owned();
+        if question.is_empty() {
+            return None;
+        }
+        self.pending = PendingRequest::Question(question.clone());
+        self.input.clear();
+        Some(question)
+    }
+
+    /// Records the pending question with its answer.
+    /// Does nothing when no question is pending.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GameError::AlreadyFinished`] when the game is already over.
+    pub fn record_answer(&mut self, answer: Answer) -> Result<(), GameError> {
+        let pending = std::mem::replace(&mut self.pending, PendingRequest::None);
+        match pending {
+            PendingRequest::None => Ok(()),
+            PendingRequest::Question(question) => self.session.record_turn(question, answer),
+        }
     }
 }
 
@@ -200,5 +244,83 @@ mod tests {
         play.give_up().expect("first give up");
         play.push_char('a');
         assert!(play.input().is_empty());
+    }
+
+    #[test]
+    fn start_question_waits_and_clears_the_input() {
+        let mut play = PlayState::new(sample_puzzle());
+        play.push_char('a');
+        assert_eq!(play.start_question(), Some("a".to_owned()));
+        assert!(play.is_waiting());
+        assert!(play.input().is_empty());
+        assert!(play.session().turns().is_empty());
+    }
+
+    #[test]
+    fn start_question_rejects_blank_only_question() {
+        let mut play = PlayState::new(sample_puzzle());
+        play.push_char(' ');
+        play.push_char('\u{3000}');
+        assert_eq!(play.start_question(), None);
+        assert_eq!(play.input(), " \u{3000}");
+        assert!(!play.is_waiting());
+    }
+
+    #[test]
+    fn start_question_is_ignored_while_waiting() {
+        let mut play = PlayState::new(sample_puzzle());
+        play.push_char('a');
+        play.start_question().expect("valid input");
+        play.push_char('b');
+        assert_eq!(play.start_question(), None);
+
+        play.record_answer(Answer::Yes).expect("pending question");
+        assert_eq!(play.session().turns()[0].question(), "a");
+    }
+
+    #[test]
+    fn record_answer_records_turn_and_stops_waiting() {
+        let mut play = PlayState::new(sample_puzzle());
+        play.push_char('a');
+        play.start_question().expect("valid input");
+        play.record_answer(Answer::Irrelevant)
+            .expect("valid answer");
+        assert_eq!(play.session().turns().len(), 1);
+        assert_eq!(play.session().turns()[0].question(), "a");
+        assert_eq!(play.session().turns()[0].answer(), Answer::Irrelevant);
+        assert!(!play.is_waiting());
+    }
+
+    #[test]
+    fn record_answer_keeps_input_typed_while_waiting() {
+        let mut play = PlayState::new(sample_puzzle());
+        play.push_char('a');
+        play.start_question().expect("first question");
+        play.push_char('b');
+
+        play.record_answer(Answer::Yes).expect("pending question");
+
+        assert_eq!(play.session().turns()[0].question(), "a");
+        assert_eq!(play.input(), "b");
+    }
+
+    #[test]
+    fn record_answer_without_a_pending_question_does_nothing() {
+        let mut play = PlayState::new(sample_puzzle());
+        play.record_answer(Answer::Irrelevant)
+            .expect("valid answer");
+        assert!(play.session().turns().is_empty());
+    }
+
+    #[test]
+    fn give_up_clears_the_pending_question() {
+        let mut play = PlayState::new(sample_puzzle());
+        play.push_char('a');
+        play.start_question().expect("valid input");
+        play.give_up().expect("first give up");
+        assert!(!play.is_waiting());
+        play.record_answer(Answer::Yes)
+            .expect("no pending question");
+        assert!(play.session().turns().is_empty());
     }
 }
