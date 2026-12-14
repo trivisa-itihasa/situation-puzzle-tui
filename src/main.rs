@@ -1,6 +1,7 @@
 //! Entry point of the situation-puzzle-tui binary.
 
-fn main() {
+#[tokio::main]
+async fn main() {
     let _log_guard = match situation_puzzle_tui::logging::init() {
         Ok(guard) => guard,
         Err(error) => {
@@ -9,7 +10,7 @@ fn main() {
         }
     };
 
-    if let Err(error) = situation_puzzle_tui::run() {
+    if let Err(error) = situation_puzzle_tui::run().await {
         eprintln!("error: {error}");
         std::process::exit(1);
     }
