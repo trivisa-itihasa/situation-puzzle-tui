@@ -1,14 +1,14 @@
 # 進捗と引き継ぎ
 
 最終更新: 2026-12-14
-最終実装コミット: Step 3a-2 の実装コミット（`git log --oneline -1 -- src/app/mod.rs` で確認）
-テスト: `cargo test` は 83 件 + doctest 2 件。clippy、fmt、`cargo doc` も warning なしで通る。
+最終実装コミット: Step 3c の実装コミット（`07fdc34`）
+テスト: `cargo test` は 85 件 + doctest 2 件。clippy、fmt、`cargo doc` も warning なしで通る。
 
 実装計画は `docs/PLAN.md`。このファイルは「今どこまで終わっていて、次に何をするか」を新しいセッションに引き継ぐためのもの。
 
 ## 現在のフェーズ
 
-**Phase 2（TUI の骨組み）Step 2d（ギブアップ接続）完了。** Phase 0（準備）、Phase 1（ドメイン）、Phase 2 Step 1（`app` の骨格、keymap、Home 画面、イベントループ）、Step 2a（`PlayState`、サンプル問題、Play 画面の描画）、cleanup（`ScreenKind`、Play テキストの `Line` 化、doc 修正）、Step 2b（2b-A: `PlayState` の入力編集、2b-B+C: `Action` / keymap / `update` の接続、2b-D: Ask 入力枠とカーソルの描画）、Step 2c（2c-A: `PlayState::submit_question`、2c-B+C: `Action::SubmitQuestion` と keymap / `update` の接続、ダミー回答は同期固定 `Irrelevant`、2c-D: チャット形式の履歴表示とスクロール）、Step 2d（2d-A: `PlayState::give_up`、2d-B+C: `Action::GiveUp` と Ctrl+G の keymap / `update` の接続、2d-D: 真相表示とフッター、終了後の入力欄の扱い）、Step 3a（3a-1: `PlayState` の保留中の質問と `Action::AnswerReceived`、3a-2: `update` が `Option<Effect>` を返す形と旧 `submit_question` の削除）まで完了。次は Step 3b（`tokio` 導入と非同期イベントループ）に進む。Step 3a 時点では `Effect` はまだ実行されていないため、実アプリで質問を送信しても回答は返らない（Step 3b で接続する）。
+**Phase 2（TUI の骨組み）完了。** Phase 0（準備）、Phase 1（ドメイン）、Phase 2 Step 1（`app` の骨格、keymap、Home 画面、イベントループ）、Step 2a（`PlayState`、サンプル問題、Play 画面の描画）、cleanup（`ScreenKind`、Play テキストの `Line` 化、doc 修正）、Step 2b（2b-A: `PlayState` の入力編集、2b-B+C: `Action` / keymap / `update` の接続、2b-D: Ask 入力枠とカーソルの描画）、Step 2c（2c-A: `PlayState::submit_question`、2c-B+C: `Action::SubmitQuestion` と keymap / `update` の接続、ダミー回答は同期固定 `Irrelevant`、2c-D: チャット形式の履歴表示とスクロール）、Step 2d（2d-A: `PlayState::give_up`、2d-B+C: `Action::GiveUp` と Ctrl+G の keymap / `update` の接続、2d-D: 真相表示とフッター、終了後の入力欄の扱い）、Step 3a（3a-1: `PlayState` の保留中の質問と `Action::AnswerReceived`、3a-2: `update` が `Option<Effect>` を返す形と旧 `submit_question` の削除）、Step 3b（`tokio` 導入、`EventStream` と `select!` による非同期イベントループ、ダミー回答の `Effect` 実行）、Step 3c（回答待ち中の `Thinking...` 表示）まで完了。ハードコードした1問をダミーの回答で最後まで遊べるようになり、Phase 2 の完了目安を満たした。次は Phase 3（保存と手動作成）に進む。Phase 3 の Step 分割はこれから相談する。
 
 `PuzzleError::InvalidUrl` の追加、`PuzzleId` の UUID 化、Editor の URL 手入力は Phase 3 で実装する。決定は「Phase 1 で決めたこと」に残してある。
 
@@ -375,6 +375,49 @@
 - `Effect` はデータとして返すだけにし、実行（少し待ってからダミー回答を返す）は Step 3b のイベントループで行う。Step 3a 時点の実アプリでは、質問を送信しても回答は返らず、ギブアップか画面遷移まで回答待ちのままになる
 - テスト側の `let _ = update(...);` への変換は、行頭アンカーの置換で行った。関数定義や doctest、修飾付き呼び出しには触れない形で、結果はテスト内だけに効いた
 
+## Phase 2 Step 3b で完成したもの（`tokio` と非同期イベントループ）
+
+- `Cargo.toml`
+  - `tokio = { version = "1.54.2", features = ["full"] }`、`futures = "0.3.34"` を追加した
+  - `crossterm` に `event-stream` feature を有効化した
+- `src/main.rs`
+  - `#[tokio::main]` を付けた `async fn main` にし、`situation_puzzle_tui::run().await` を呼ぶ形にした。ログガードの保持場所は従来どおり `main`
+- `src/lib.rs`
+  - `run` と `run_loop` を `async fn` にした。`run` は `run_loop(...).await` の結果を保持し、終了後に `ratatui::restore()` する
+  - 端末入力は `EventStream::new()` と `futures::StreamExt::next()` で非同期に読む。同期の `event::read()` は使わなくなった
+  - イベントループは毎周、描画 → `tokio::select!` で「端末イベント」と「結果チャネル（`mpsc`）」のどちらかが来るまで待つ → `app::update` の順。両分岐を `Option<Action>` に揃えたため、結果側の `Action` は keymap を通さず直接 `update` に渡せる
+  - 端末イベントの読み取りエラーは `return Err(error)` で伝播させる。キー以外のイベントとストリーム終了は `None` の `Action` として扱い、再描画して待機に戻る
+  - `spawn_effect(effect, tx)`: `Effect::AskQuestion` を網羅 `match` で受け、`tokio::spawn` したタスクで `ask_dummy` を待ち、結果を `Action::AnswerReceived` としてチャネルに送る。送信失敗は `let _ =` で無視する（終了後に届く遅れた回答を拾わないため）
+  - `ask_dummy(_question: String, delay: Duration) -> Answer`: `tokio::time::sleep(delay).await` の後、固定で `Answer::Irrelevant` を返す。呼び出し側は `Duration::from_millis(800)` を渡す。質問文は Phase 4 で LLM に渡すまで未使用（`_question`）
+  - テスト1件: `#[tokio::test]` の `dummy_answer_is_irrelevant`（`Duration::ZERO` で待たずに `Irrelevant` が返ることを確認）。当時はテスト84件
+- 手動確認済み: 質問を送信すると入力がすぐ空になり、約0.8秒後に履歴へ `IRRELEVANT` が増える。回答後に次の質問へ進める。回答待ち中の下書きは回答が返っても消えず、そのまま2問目を送信できる。回答待ち中の Ctrl+G では真相が表示され、遅れた回答で履歴が増えない。回答待ち中の Esc でも落ちない
+- コミットは `app: run the question loop asynchronously` の1件（3b-A の非同期化と 3b-B の接続は分けずに1件にした）
+
+## Phase 2 Step 3b で決めたこと
+
+- runtime の作り方は案A（`#[tokio::main]`）にした。`main` は従来からログガードを持つ composition root で、`run()` を `async fn` にするだけで済む。`lib.rs` 内で `Builder::block_on` する案はボイラープレートが増えるため見送った
+- 端末入力の非同期化は `EventStream` + `futures` の `StreamExt` にした。`spawn_blocking` で `event::read()` を別スレッドに逃がす案は、スレッドとチャネルの管理が増えるため見送った
+- `Effect` の実行場所はイベントループのある `src/lib.rs`（composition root）に置いた。`spawn_effect` はループ内の小関数で、`app::update` は IO を実行せず `Effect` を返すだけの形を維持する。本物の出題サービスは Phase 4 で `services` 層に分ける予定
+- 結果の戻し方は `tokio::sync::mpsc`（容量32）で `Action` を運ぶ形にした。保留中の質問は高々1件なので容量の意味は当面大きくない。送信側は `tx.clone()` を spawn するタスクに渡す
+- ダミーの待ち時間は `ask_dummy` の引数 `delay` にした。テストでは `Duration::ZERO`、実アプリでは 800ms を呼び出し側で渡し、テストを遅くしない
+- 遅れた回答の安全性は Step 3a の決定に乗る。ギブアップ時は保留がクリアされ（`record_answer` は無操作）、Esc で Home に戻ると `PlayState` は drop され、Home への `AnswerReceived` は `update` で無視される
+- 学習中の出来事: `async fn` の呼び出しは `Future` を作るだけで実行されず、`.await` が必要。`next()` は `EventStream` 自体のメソッドではなく `StreamExt` トレイトのメソッドなので import が要る。`#[cfg(test)] use super::*;` の書き間違い（`mod tests` の括りなしにルートで `super::` を参照）でエラーになった
+- 3b-A 時点の手動確認で「全角文字は何回 Enter しても消えない」と見えた現象はバグではなく、半角の質問送信後に回答待ち（保留中）となり、2回目の送信が無視されて下書きが保持される仕様だった。3b-B で回答が返るようになり解消した
+- `tokio` の `features = ["full"]` は当面の仮置き。実際に使う機能（マクロ、runtime、`time`、チャネルなど）が揃った時点で、必要な feature だけに絞る（候補は `macros` / `rt-multi-thread` / `time` / `sync` など）。絞り込みはビルドエラーを見ながら行い、Phase 4 で `reqwest` を入れる前後で再検討する
+
+## Phase 2 Step 3c で完成したもの（回答待ちの表示）
+
+- `src/ui.rs`
+  - `render_play` の履歴行の組み立てで、`finished` でない場合に `play.is_waiting()` なら末尾へ `Thinking...` の行を1行足す形にした（`if finished { ... } else if play.is_waiting() { ... }`）
+- テスト: `renders_play_while_waiting` を新規追加した。Select → `a` 入力 → `SubmitQuestion`（`AnswerReceived` は送らない）で描画し、履歴枠内の `Thinking...` と空の Ask 枠をスナップショットで確認。当時はテスト85件
+- コミットは `ui: show thinking while waiting for an answer` の1件
+
+## Phase 2 Step 3c で決めたこと
+
+- 表示場所は履歴の末尾にした。PLAN のモック（履歴枠内の `Thinking…`）に合わせた形で、レイアウトは変えない。スピナーやアニメーションは `Tick` の導入が必要なため今は入れず、静止した文字列だけにした
+- 優先順位は真相表示 > 回答待ち表示。両者が同時に出ることはない（ギブアップ成功時に保留はクリアされる）ため、`else if` で問題ない
+- 履歴が多いターン数で回答待ちになると行数が奇数になり、ペア単位スクロールが上端で切れる可能性がある点は、既知の「残っている小さな改善」に残した（スクロール量を偶数に丸める修正は今回入れていない）
+
 ## Phase 1 で決めたこと
 
 - 判定の名前: 質問への回答4種は `Answer`（Yes / No / Irrelevant / Partially）、最終解答の判定は `Verdict`（Correct / Close / Incorrect）。PLAN.md も同じ呼び方に更新済み
@@ -400,12 +443,12 @@
 
 | ファイル | 役割 |
 | --- | --- |
-| `src/main.rs` | ログ初期化と `run()` の呼び出し、失敗時の終了 |
-| `src/lib.rs` | `run()`、イベントループ、モジュール宣言 |
+| `src/main.rs` | ログ初期化、`#[tokio::main]` の runtime 上で `run().await` を呼び、失敗時は終了 |
+| `src/lib.rs` | `run()`（async）、非同期イベントループ（`EventStream`、`select!`、結果チャネル）、`Effect` の実行（`spawn_effect`）、ダミー回答（`ask_dummy`）、モジュール宣言 |
 | `src/app/mod.rs` | `Screen`・`ScreenKind`・`MenuItem`・`Action`（`Input` / `Backspace` / `SubmitQuestion` / `AnswerReceived` / `GiveUp` 含む）・`Effect`・`State`・`update`（`Option<Effect>` を返す）と状態遷移 |
 | `src/app/keymap.rs` | `ScreenKind` と `KeyEvent` から `Action` への変換とテスト（Play では Ctrl+G が `GiveUp`） |
 | `src/app/play.rs` | `PlayState`（入力編集と終了後のガード、`PendingRequest` の保留、`start_question` / `record_answer`、`give_up`（成功時に下書きと保留をクリア））・サンプル問題と Play の状態 |
-| `src/ui.rs` | Home / Play の描画（Play は本文・履歴・Ask・フッター、終了時は履歴末尾に真相表示）、`answer_label` とスナップショットテスト |
+| `src/ui.rs` | Home / Play の描画（Play は本文・履歴・Ask・フッター、終了時は履歴末尾に真相表示、回答待ち中は履歴末尾に `Thinking...`）、`answer_label` とスナップショットテスト |
 | `src/logging.rs` | ファイルログの初期化と `LoggingError` |
 | `src/domain/mod.rs` | ドメイン層のモジュール宣言 |
 | `src/domain/puzzle.rs` | `PuzzleId`・`Language`・`Source`・`Puzzle`・`PuzzleError` と検証 |
@@ -418,8 +461,8 @@
 - Ctrl+C は keymap で全画面 `Action::Quit` に対応済み。raw mode では SIGINT が無効なので必要
 - 終了判定は `State::should_quit()`。`quit` フィールドは private のまま
 - `ListState` は UI の描画ごとに作る。`app::State` には入れない
-- イベントループは `lib.rs`。`app` に移すと `app → ui` の依存が生まれるので、Effect を入れるときに置き場所を再検討する
-- 未使用だった `renders_start_screen.snap` は削除した。現行は Home、Play、日本語入力、履歴あり、履歴スクロール、ギブアップ後の6つのスナップショット
+- イベントループは `lib.rs`。`app` に移すと `app → ui` の依存が生まれるため。`Effect` の実行（`spawn_effect`）も `lib.rs` に置き、`app::update` は副作用を実行せず `Effect` を返すだけにする（Step 3b で確定）
+- 未使用だった `renders_start_screen.snap` は削除した。現行は Home、Play、日本語入力、履歴あり、履歴スクロール、ギブアップ後、回答待ち中の7つのスナップショット
 - `Screen` は `Box<PlayState>` を持つ。`State` のサイズは小さく、パターンでは deref される
 - `State` と `Screen` は `PartialEq` を持たない。画面の判定は `matches!` を使う
 - `State::screen()` は `&Screen` を返す。`update` では `match &state.screen` と代入を同じ arm に書ける（NLL が効く）
@@ -430,7 +473,9 @@
 - Play の枠は `frame.render_widget(block, frame.area())` を忘れると消える。`INSTA_UPDATE=always` の後は `.snap` を必ず読む
 - Play のフッターはプレイ中が `Enter ask · Ctrl+G give up · Esc back · Ctrl+C quit`。Enter で質問を送信でき、入力は Ask 枠に表示され、カーソルが入力の末尾に追随する。終了後は `Esc back · Ctrl+C quit` に切り替わる。長い入力の横スクロールは未対応
 - Play では文字キー（`q` / `j` / `k` を含む）が `Input` になる。Home 専用のメニューキーは画面で振り分ける。Ctrl / Alt 付き文字は `Input` にならない（Ctrl+C は `Quit`）
-- Enter は画面で割り当てる。Home では `Select`、Play では `SubmitQuestion`。送信は `PlayState::start_question` が保留に入れ、`update` は `Effect::AskQuestion` として返す（3a-1 / 3a-2）。記録は回答到着後の `AnswerReceived` で行う。空白のみの送信や回答待ち中の送信は何もしない（入力は保持される）。旧来の同期ダミー回答（`update` がその場で記録する形）は撤去した
+- Enter は画面で割り当てる。Home では `Select`、Play では `SubmitQuestion`。送信は `PlayState::start_question` が保留に入れ、`update` は `Effect::AskQuestion` として返す（3a-1 / 3a-2）。記録は回答到着後の `AnswerReceived` で行う。空白のみの送信や回答待ち中の送信は何もしない（入力は保持される）。旧来の同期ダミー回答（`update` がその場で記録する形）は撤去した。`Effect` の実行は Step 3b で `lib.rs` の `spawn_effect` が行い、ダミー回答は約800ms待って `Irrelevant` を返す
+- 非同期イベントループは `#[tokio::main]`（`src/main.rs`）+ `EventStream` / `StreamExt::next` + `tokio::select!` + `mpsc` チャネル（Step 3b）。読み取りエラーはループから伝播させ、キー以外のイベントは `None` の `Action` として無視する。`tokio` の `full` feature は仮置きで、必要なものだけへ絞る作業が残っている（Phase 4 の `reqwest` 導入前後で再検討）
+- 回答待ち中（`PlayState::is_waiting()`）は履歴の末尾に `Thinking...` を表示する（Step 3c）。真相表示が優先され、両者は同時に出ない。スピナーは未導入
 - 履歴は質問を右寄せ、回答を左寄せにしたチャット形式。スクロールは質問と回答のペアが切れないよう偶数行単位に丸める。長い質問の折り返し込みの表示行数計算と、狭い・低い端末での本文高さの追随は未対応
 - 回答ラベルは `answer_label` が返す大文字の `&'static str`。色や記号は `ui::theme` を入れる Step 4 で扱う
 - Ctrl+G でギブアップできる（`Action::GiveUp`、確認画面なし）。終了時は履歴の末尾に真相が表示され、入力は `PlayState` で無効化され（`push_char` / `backspace` が `Playing` 以外を無視する）、ギブアップ時に下書きもクリアされる。カーソルも出ず、フッターの案内も減る。`finished` は `status() != Playing` なので `Solved` 後も同じ扱いになる想定
@@ -465,24 +510,28 @@ cargo doc --no-deps
 cargo run
 ```
 
-`cargo doc` は warning が出ないことも確認する。`cargo run` は Home で `q` / Esc、どの画面でも Ctrl+C で終了する。Home では `j` / `k` / 矢印で選択、Enter で決定する。Play はタイトルと問題文、履歴枠、Ask 入力枠を表示し、文字を打つと入力が増え、Backspace で消え、カーソルが入力の末尾に来る。Enter で質問を送信すると保留に入って入力欄はクリアされるが、Step 3a 時点では `Effect` がまだ実行されないため回答は返らない（Step 3b で接続する。テストでは `AnswerReceived` を直接送って履歴への記録を確認している）。Ctrl+G でギブアップすると、履歴の末尾に `Solution:` と真相が表示され、入力欄は無効化されてカーソルも消え、フッターが `Esc back · Ctrl+C quit` になる。Esc で Home に戻る。
+`cargo doc` は warning が出ないことも確認する。`cargo run` は Home で `q` / Esc、どの画面でも Ctrl+C で終了する。Home では `j` / `k` / 矢印で選択、Enter で決定する。Play はタイトルと問題文、履歴枠、Ask 入力枠を表示し、文字を打つと入力が増え、Backspace で消え、カーソルが入力の末尾に来る。Enter で質問を送信すると保留に入って入力欄はクリアされ、履歴の末尾に `Thinking...` が表示される。約0.8秒後にダミー回答 `IRRELEVANT` が履歴に増え、`Thinking...` は消える。回答待ち中も次の下書きを打て、その下書きは回答が返っても残る。次に Enter を押すと2問目を送信できる。Ctrl+G は回答待ち中もでき、遅れて届く回答で履歴が増えることはない。Ctrl+G でギブアップすると、履歴の末尾に `Solution:` と真相が表示され、入力欄は無効化されてカーソルも消え、フッターが `Esc back · Ctrl+C quit` になる。Esc で Home に戻る。
 
-## 次にやること（Phase 2 Step 3a 完了後）
+## 次にやること（Phase 2 完了後）
 
-Step 3a（3a-1: 保留中の質問、3a-2: `Effect`）は完了した。次は Step 3b へ進む。
+Phase 2 は Step 3c まで完了し、閉じた。次は Phase 3（保存と手動作成）に進む。Phase 3 の Step 分割はまだ決めていないため、着手時に相談して決める。
 
-1. Step 3b（`tokio` 導入と非同期イベントループ）
-   - `tokio` の追加（必要なら `crossterm` の `event-stream` と `futures`）。イベントループを `tokio::select!` 化し、描画、キー入力、`Effect` の実行結果（`Action::AnswerReceived`）を1つのループで回す
-   - ダミーの出題者は少し待ってから決まった回答（`Irrelevant`）を返す。質問の記録は「回答が返ってから1回」（方式 A。Phase 1 の決定）のまま
-2. Step 3c（回答待ちの状態表示）
-   - `PlayState::is_waiting()` を使って、回答待ち中に `Thinking...` などを表示する
+1. Phase 3 の最初の候補（決定済みのドメイン側の変更）
+   - 問題 ID の UUID 化（`uuid` の v4 を追加し、`PuzzleId::generate` と `PuzzleId::parse` を実装する。`PuzzleId` は `String` の newtype のまま）
+   - `PuzzleError::InvalidUrl` の追加（`url` クレートでパースし、`http` / `https` のみ許可。空も `InvalidUrl` に含める）
+   - いずれも IO を伴わない変更で、単体テストを先に置ける
+2. Phase 3 の本題（設計を相談してから着手する）
+   - 設定（`config.toml` の読み書き）と問題の保存（`puzzles/<uuid>.toml` に1問1ファイル、`PuzzleRepository` trait）
+   - Library と Editor の画面。Editor には複数行の入力欄が必要
+   - `Puzzle` への `tags` と `created_at` の追加は保存設計に合わせて決める
 
-ヒントと最終解答の判定は Phase 5。`i18n::Text` と `ui::theme` は Step 4。
+ヒントと最終解答の判定は Phase 5。`i18n::Text` と `ui::theme` は Step 4（Phase 8 の仕上げでも扱う）。
 
 ## 残っている小さな改善（任意）
 
 - 長い質問が折り返したときの履歴スクロール量の正確な計算（2c-D で未対応として切り分け済み）
-- 履歴が多い状態でギブアップすると、真相表示で履歴に3行増えるためスクロール量が奇数になり、画面の上端で質問と回答のペアが切れることがある（2d-D で判明）。真相ブロックの行数を偶数に寄せるか、スクロール計算を見直す
+- 履歴が多い状態でギブアップすると、真相表示で履歴に3行増えるためスクロール量が奇数になり、画面の上端で質問と回答のペアが切れることがある（2d-D で判明）。真相ブロックの行数を偶数に寄せるか、スクロール計算を見直す。回答待ち表示（3c）でも行数が奇数になるため、同じ問題に含まれる
+- `tokio` の `features = ["full"]` を、実際に使う feature だけに絞る（Phase 4 で `reqwest` を入れる前後で再検討する。絞り込みはビルドエラーを見ながら行う）
 
 ## 未決事項
 
@@ -494,9 +543,11 @@ Phase 1 の未決事項はすべて解消した。
 - 手入力 URL: 出典表示用に許可。取得はしない（Phase 3）
 - `GameSession` の所有: `Puzzle` を所有する（呼び出し側が clone して渡す）
 
-Phase 2 Step 1、Step 2a、2a 後の cleanup、2b、2c の未決事項は解消した。この後に決めることは `docs/PLAN.md` の「未決事項」と、実装中に相談する。主なものは次のとおり。
+Phase 2 Step 1、Step 2a、2a 後の cleanup、2b、2c、2d、3a、3b、3c の未決事項は解消した。この後に決めることは `docs/PLAN.md` の「未決事項」と、実装中に相談する。主なものは次のとおり。
 
 - Play の文字入力・Backspace・Enter を `Action` にどう載せるか → `Action::Input(char)` / `Action::Backspace` / `Action::SubmitQuestion` で実装済み（2b-B+C、2c-B+C）。貼り付け用の `Input(String)` は作らない。ギブアップは `Action::GiveUp`（Ctrl+G）で実装済み（2d-B+C）
-- ダミー回答を同期で返すか、Step 3 で `tokio` を入れるか → 2c では同期固定 `Irrelevant` とし、非同期化は Step 3 で決めることにした。Step 3a で `Effect` 化まで完了し、実行（`tokio`）は Step 3b で接続する
-- ギブアップを 2c の残りとして先に扱うか、Step 3 の後に回すか → Step 3 より先に Step 2d として扱うことに決定（2026-12-11）。2d-A / B+C / D は完了し、Step 2d は閉じた。次は Step 3b
+- ダミー回答を同期で返すか、Step 3 で `tokio` を入れるか → Step 3b で `tokio` を導入して接続済み（`#[tokio::main]`、`EventStream`、`select!`、`mpsc`、`tokio::spawn`）。本物の LLM への差し替えは Phase 4
+- ギブアップを 2c の残りとして先に扱うか、Step 3 の後に回すか → Step 3 より先に Step 2d として扱うことに決定（2026-12-11）。2d-A / B+C / D は完了し、Step 2d は閉じた
+- `tokio` の feature をいつ絞るか → `full` は仮置き。必要なものだけに絞る作業を「残っている小さな改善」に残した（Phase 4 の `reqwest` 導入前後で再検討）
+- Phase 3 の Step 分割と保存設計（設定ファイルの問題の置き場所、`PuzzleRepository` の形、Editor の複数行入力をどう作るか）
 - `i18n::Text` と `ui::theme` の適用タイミング（Step 4 / Phase 8）

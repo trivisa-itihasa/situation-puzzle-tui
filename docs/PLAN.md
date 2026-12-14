@@ -269,6 +269,8 @@ State・Action・update・Effect とイベントループを作り、Home と Pl
 
 2026-12-14 追記: Step 3a（`Effect` 導入の準備）を2段階（3a-1: `PlayState` の保留中の質問 `PendingRequest` と `Action::AnswerReceived`、3a-2: `update` が `Option<Effect>` を返す形と旧 `submit_question` の削除）で実装した。回答待ち中の入力は可能で、ギブアップもできる。`tokio` の導入と `Effect` の実行は Step 3b、回答待ちの表示は Step 3c で行う。詳細は `docs/STATUS.md`。
 
+2026-12-14 追記: Step 3b（`tokio` 導入と非同期イベントループ）と Step 3c（回答待ち中の `Thinking...` 表示）を実装し、Phase 2 が完了した。`#[tokio::main]` で runtime を作り、`EventStream` と `select!` でキー入力と結果チャネルを1つのループで回す。ダミー回答は約800ms待ってから `Irrelevant` を返し、質問の記録は「回答が返ってから1回」（方式 A）のまま。詳細は `docs/STATUS.md`。次は Phase 3（保存と手動作成）。
+
 完了の目安: ハードコードした1問をダミーの回答で最後まで遊べ、Play 画面のスナップショットテストがある。
 
 ### Phase 3: 保存と手動作成

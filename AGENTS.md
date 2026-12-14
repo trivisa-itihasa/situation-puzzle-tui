@@ -146,16 +146,18 @@ RUST_LOG=debug cargo run    # ログはログファイルに出る
 
 <!-- オーナーが更新する -->
 
-- 現在のフェーズ: Phase 2（TUI の骨組み）Step 3a（3a-1: 保留中の質問、3a-2: `Effect`）が完了した。次は Step 3b（`tokio` 導入と非同期イベントループ）に進む
-- 直近の目標: Step 3b の実装（`tokio` の追加、非同期のダミー回答、イベントループの `select!` 化）。Step 3a 時点では `Effect` は未実行のため、実アプリでは質問への回答が返らない
+- 現在のフェーズ: Phase 2（TUI の骨組み）が Step 3c まで完了した。次は Phase 3（保存と手動作成）に進む（Step 分割はこれから相談する）
+- 直近の目標: Phase 3 の最初の候補として、決定済みのドメイン側の変更（問題 ID の UUID 化、`PuzzleError::InvalidUrl` の追加）を先に片付ける。本題の保存設計（設定ファイル、`PuzzleRepository`、Library / Editor 画面）は着手時に相談して決める
 - 困っていること: なし
-- 引き継ぎ: `docs/STATUS.md` に Phase 0〜Phase 2 Step 3a の完了内容と決定（`Verdict`、UUID、`Screen::Play(Box<PlayState>)`、`&Screen`、`Action::Input(char)` / `Backspace` / `SubmitQuestion` / `AnswerReceived` / `GiveUp`、`Effect::AskQuestion` と `Option<Effect>`、Ctrl+G は確認画面なしの1発、Ask 入力枠とカーソル、チャット形式の履歴とペア単位のスクロール、履歴末尾の真相表示、終了後の入力無効化、回答待ち中の入力とギブアップ）をまとめてある
+- 引き継ぎ: `docs/STATUS.md` に Phase 0〜Phase 2 Step 3c の完了内容と決定（`Verdict`、UUID、`Screen::Play(Box<PlayState>)`、`&Screen`、`Action::Input(char)` / `Backspace` / `SubmitQuestion` / `AnswerReceived` / `GiveUp`、`Effect::AskQuestion` と `Option<Effect>`、Ctrl+G は確認画面なしの1発、Ask 入力枠とカーソル、チャット形式の履歴とペア単位のスクロール、履歴末尾の真相表示、終了後の入力無効化、回答待ち中の入力とギブアップ、`#[tokio::main]` と非同期イベントループ（`EventStream` / `select!` / `mpsc`）、ダミー回答の `Effect` 実行、回答待ち中の `Thinking...` 表示）をまとめてある
 - 決定: 問題 ID は UUID（Phase 3 で実装）。Editor の URL 手入力は出典表示用に許可し、`PuzzleError::InvalidUrl` を Phase 3 で追加する。今の `PuzzleError` は3つのまま
 - 決定: Play の状態は `Screen::Play(Box<PlayState>)`。`State` は `PartialEq` を持たず、テストは `matches!` を使う
 - 決定: 入力は `char` を1文字ずつ `Action` に載せる。カーソル位置の幅は `unicode-width` で計算する
 - 決定: Enter は `Action::SubmitQuestion`。履歴は質問を右寄せ・回答を左寄せとし、質問と回答のペア単位でスクロールする
 - 決定: ギブアップは Step 3 より先に Step 2d として扱い、完了した。Ctrl+G は `Action::GiveUp` で確認画面なしの一発。真相は履歴の末尾に表示し、終了後は入力を無効化して下書きをクリアし、カーソルを出さず、フッターの案内も減らす（Step 2d-D）
-- 決定: Step 3a として `PlayState` の保留中の質問（`PendingRequest::Question(String)`）と `Action::AnswerReceived`、`Effect::AskQuestion(String)` を入れ、`update` は `Option<Effect>` を返す形にした（Step 3a-1 / 3a-2）。旧来の同期ダミー回答（`submit_question`）は削除した。回答待ち中は入力でき、2回目の送信は無視され、ギブアップもできる。`Effect` の実行は Step 3b（`tokio`）で行う
+- 決定: Step 3a として `PlayState` の保留中の質問（`PendingRequest::Question(String)`）と `Action::AnswerReceived`、`Effect::AskQuestion(String)` を入れ、`update` は `Option<Effect>` を返す形にした（Step 3a-1 / 3a-2）。旧来の同期ダミー回答（`submit_question`）は削除した。回答待ち中は入力でき、2回目の送信は無視され、ギブアップもできる
+- 決定: Step 3b として `tokio` を導入した（`#[tokio::main]` は `src/main.rs`、`run()` は async）。端末入力は `EventStream` + `futures` の `StreamExt`、競合は `select!`、結果は `mpsc` チャネルで `Action` として戻す。`Effect` の実行は `src/lib.rs` の `spawn_effect` が行い（ダミー回答は約800ms待って `Irrelevant`）、`update` は実行しない。`tokio` の `full` feature は仮置きで、使う feature だけに絞る作業が残っている（Phase 4 の `reqwest` 導入前後で再検討）
+- 決定: Step 3c として、回答待ち中は履歴の末尾に `Thinking...` を表示する。真相表示を優先し、両者は同時に出ない。スピナーは未導入
 
 ## 返答のスタイル
 
