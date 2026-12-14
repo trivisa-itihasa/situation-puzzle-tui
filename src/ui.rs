@@ -93,6 +93,8 @@ fn render_play(frame: &mut Frame, play: &PlayState) {
         lines.push(Line::from(""));
         lines.push(Line::from("Solution:"));
         lines.push(Line::from(puzzle.solution()));
+    } else if play.is_waiting() {
+        lines.push(Line::from("Thinking..."));
     }
     let visible_lines = (history_inner.height as usize / 2) * 2;
     let scroll = lines.len().saturating_sub(visible_lines);
@@ -230,5 +232,17 @@ mod tests {
         terminal.draw(|frame| render(frame, &state)).unwrap();
         insta::assert_snapshot!(terminal.backend());
         assert!(!terminal.backend().cursor_visible());
+    }
+
+    #[test]
+    fn renders_play_while_waiting() {
+        let mut state = State::new();
+        let _ = update(&mut state, Action::Select);
+        let _ = update(&mut state, Action::Input('a'));
+        let _ = update(&mut state, Action::SubmitQuestion);
+
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| render(frame, &state)).unwrap();
+        insta::assert_snapshot!(terminal.backend());
     }
 }
