@@ -1,13 +1,26 @@
 //! Puzzle data and its validation rules.
 
+use uuid::Uuid;
+
 /// Identifies a puzzle.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PuzzleId(String);
 
 impl PuzzleId {
-    /// Creates the identifier of the puzzle.
-    pub fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
+    /// Creates a new identifier with a random UUID.
+    pub fn generate() -> Self {
+        Self(Uuid::new_v4().to_string())
+    }
+
+    /// Parses an identifier from its UUID string form.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PuzzleError::InvalidId`] when value is not a valid UUID string.
+    pub fn parse(value: &str) -> Result<Self, PuzzleError> {
+        Uuid::parse_str(value)
+            .map(|uuid| Self(uuid.to_string()))
+            .map_err(|_| PuzzleError::InvalidId)
     }
 
     /// The identifier as a string slice, for storage and logging.
@@ -17,8 +30,8 @@ impl PuzzleId {
     /// ```
     /// use situation_puzzle_tui::domain::puzzle::PuzzleId;
     ///
-    /// let id = PuzzleId::new("glass-of-water");
-    /// assert_eq!(id.as_str(), "glass-of-water");
+    /// let id = PuzzleId::parse("550e8400-e29b-41d4-a716-446655440000").expect("valid UUID");
+    /// assert_eq!(id.as_str(), "550e8400-e29b-41d4-a716-446655440000");
     /// ```
     pub fn as_str(&self) -> &str {
         &self.0
@@ -154,9 +167,12 @@ impl Puzzle {
     }
 }
 
-/// Reasons [`Puzzle::new`] rejects its input.
+/// Reasons a new [`PuzzleId`] or [`Puzzle`] is rejected.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PuzzleError {
+    /// The puzzle id is not a valid UUID.
+    #[error("id must be a UUID string")]
+    InvalidId,
     /// The title is empty or only whitespace.
     #[error("title must not be blank")]
     EmptyTitle,
@@ -172,9 +188,13 @@ pub enum PuzzleError {
 mod tests {
     use super::*;
 
+    fn test_id() -> PuzzleId {
+        PuzzleId::parse("550e8400-e29b-41d4-a716-446655440000").expect("fixed test id")
+    }
+
     fn puzzle_with(title: &str, scenario: &str, solution: &str) -> Result<Puzzle, PuzzleError> {
         Puzzle::new(
-            PuzzleId::new("p1"),
+            test_id(),
             title.to_owned(),
             scenario.to_owned(),
             solution.to_owned(),
@@ -186,7 +206,7 @@ mod tests {
 
     fn puzzle_with_hints(hints: Vec<String>) -> Result<Puzzle, PuzzleError> {
         Puzzle::new(
-            PuzzleId::new("p1"),
+            test_id(),
             "Title".to_owned(),
             "Scenario".to_owned(),
             "Solution".to_owned(),
@@ -234,12 +254,6 @@ mod tests {
     }
 
     #[test]
-    fn ids_with_same_value_are_equal() {
-        assert_eq!(PuzzleId::new("a"), PuzzleId::new("a"));
-        assert_ne!(PuzzleId::new("a"), PuzzleId::new("b"));
-    }
-
-    #[test]
     fn rejects_blank_scenario() {
         assert_eq!(puzzle_with("T", " ", "S"), Err(PuzzleError::EmptyScenario));
     }
@@ -252,7 +266,7 @@ mod tests {
     #[test]
     fn accessors_return_metadata() {
         let puzzle = valid_puzzle();
-        assert_eq!(puzzle.id(), &PuzzleId::new("p1"));
+        assert_eq!(puzzle.id(), &test_id());
         assert_eq!(puzzle.language(), Language::English);
         assert_eq!(puzzle.source(), &Source::Manual);
     }
@@ -269,7 +283,7 @@ mod tests {
             url: "https://example.com/puzzle".to_owned(),
         };
         let puzzle = Puzzle::new(
-            PuzzleId::new("p1"),
+            test_id(),
             "T".to_owned(),
             "S".to_owned(),
             "A".to_owned(),
@@ -292,5 +306,29 @@ mod tests {
     #[test]
     fn hints_are_empty_when_none_are_given() {
         assert!(valid_puzzle().hints().is_empty(), "no hints were given");
+    }
+
+    #[test]
+    fn generated_ids_are_unique_and_round_trip_through_parse() {
+        let id1 = PuzzleId::generate();
+        let id2 = PuzzleId::generate();
+        assert_ne!(id1, id2);
+
+        let parsed = PuzzleId::parse(id1.as_str()).expect("generated id parses");
+        assert_eq!(parsed, id1);
+    }
+
+    #[test]
+    fn parse_normalizes_uppercase_uuid_to_lowercase() {
+        let parsed =
+            PuzzleId::parse("550E8400-E29B-41D4-A716-446655440000").expect("uppercase UUID");
+        assert_eq!(parsed, test_id());
+    }
+
+    #[test]
+    fn parse_rejects_non_uuid_text() {
+        assert_eq!(PuzzleId::parse(""), Err(PuzzleError::InvalidId));
+        assert_eq!(PuzzleId::parse("p1"), Err(PuzzleError::InvalidId));
+        assert_eq!(PuzzleId::parse("not-a-uuid"), Err(PuzzleError::InvalidId));
     }
 }

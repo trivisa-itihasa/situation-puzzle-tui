@@ -115,7 +115,8 @@ pub fn sample_puzzle() -> Puzzle {
         "The bartender tried to surprise him.".to_owned(),
     ];
     Puzzle::new(
-        PuzzleId::new("p1"),
+        PuzzleId::parse("550e8400-e29b-41d4-a716-446655440000")
+            .expect("sample puzzle id is a valid UUID"),
         "The Glass of Water".to_owned(),
         "A man asks for water. The bartender points a gun at him.".to_owned(),
         "He had hiccups.".to_owned(),

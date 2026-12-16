@@ -1461,6 +1461,7 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "unicode-width",
+ "uuid",
 ]
 
 [[package]]
