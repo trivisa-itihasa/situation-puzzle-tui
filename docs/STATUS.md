@@ -1,16 +1,16 @@
 # 進捗と引き継ぎ
 
-最終更新: 2026-12-14
-最終実装コミット: Step 3c の実装コミット（`07fdc34`）
-テスト: `cargo test` は 85 件 + doctest 2 件。clippy、fmt、`cargo doc` も warning なしで通る。
+最終更新: 2026-12-18
+最終実装コミット: Phase 3 Step 3b の実装コミット（`05dc53a`）
+テスト: `cargo test` は 92 件 + doctest 2 件。clippy、fmt、`cargo doc` も warning なしで通る。
 
 実装計画は `docs/PLAN.md`。このファイルは「今どこまで終わっていて、次に何をするか」を新しいセッションに引き継ぐためのもの。
 
 ## 現在のフェーズ
 
-**Phase 2（TUI の骨組み）完了。** Phase 0（準備）、Phase 1（ドメイン）、Phase 2 Step 1（`app` の骨格、keymap、Home 画面、イベントループ）、Step 2a（`PlayState`、サンプル問題、Play 画面の描画）、cleanup（`ScreenKind`、Play テキストの `Line` 化、doc 修正）、Step 2b（2b-A: `PlayState` の入力編集、2b-B+C: `Action` / keymap / `update` の接続、2b-D: Ask 入力枠とカーソルの描画）、Step 2c（2c-A: `PlayState::submit_question`、2c-B+C: `Action::SubmitQuestion` と keymap / `update` の接続、ダミー回答は同期固定 `Irrelevant`、2c-D: チャット形式の履歴表示とスクロール）、Step 2d（2d-A: `PlayState::give_up`、2d-B+C: `Action::GiveUp` と Ctrl+G の keymap / `update` の接続、2d-D: 真相表示とフッター、終了後の入力欄の扱い）、Step 3a（3a-1: `PlayState` の保留中の質問と `Action::AnswerReceived`、3a-2: `update` が `Option<Effect>` を返す形と旧 `submit_question` の削除）、Step 3b（`tokio` 導入、`EventStream` と `select!` による非同期イベントループ、ダミー回答の `Effect` 実行）、Step 3c（回答待ち中の `Thinking...` 表示）まで完了。ハードコードした1問をダミーの回答で最後まで遊べるようになり、Phase 2 の完了目安を満たした。次は Phase 3（保存と手動作成）に進む。Phase 3 の Step 分割はこれから相談する。
+**Phase 2（TUI の骨組み）完了。** Phase 0（準備）、Phase 1（ドメイン）、Phase 2 Step 1（`app` の骨格、keymap、Home 画面、イベントループ）、Step 2a（`PlayState`、サンプル問題、Play 画面の描画）、cleanup（`ScreenKind`、Play テキストの `Line` 化、doc 修正）、Step 2b（2b-A: `PlayState` の入力編集、2b-B+C: `Action` / keymap / `update` の接続、2b-D: Ask 入力枠とカーソルの描画）、Step 2c（2c-A: `PlayState::submit_question`、2c-B+C: `Action::SubmitQuestion` と keymap / `update` の接続、ダミー回答は同期固定 `Irrelevant`、2c-D: チャット形式の履歴表示とスクロール）、Step 2d（2d-A: `PlayState::give_up`、2d-B+C: `Action::GiveUp` と Ctrl+G の keymap / `update` の接続、2d-D: 真相表示とフッター、終了後の入力欄の扱い）、Step 3a（3a-1: `PlayState` の保留中の質問と `Action::AnswerReceived`、3a-2: `update` が `Option<Effect>` を返す形と旧 `submit_question` の削除）、Step 3b（`tokio` 導入、`EventStream` と `select!` による非同期イベントループ、ダミー回答の `Effect` 実行）、Step 3c（回答待ち中の `Thinking...` 表示）まで完了。ハードコードした1問をダミーの回答で最後まで遊べるようになり、Phase 2 の完了目安を満たした。続けて Phase 3（保存と手動作成）に進み、決定済みのドメイン側の変更として Step 3a（`PuzzleId` の UUID 化）と Step 3b（`PuzzleError::InvalidUrl` の追加）まで完了した。次は Phase 3 の本題（保存設計）の Step 分割を相談して決める。
 
-`PuzzleError::InvalidUrl` の追加、`PuzzleId` の UUID 化、Editor の URL 手入力は Phase 3 で実装する。決定は「Phase 1 で決めたこと」に残してある。
+`PuzzleId` の UUID 化と `PuzzleError::InvalidUrl` の追加は実装済み。Editor の URL 手入力は Phase 3 の本題で実装する。決定は「Phase 1 で決めたこと」に残してある。
 
 ## Phase 0 で完成したもの
 
@@ -418,10 +418,47 @@
 - 優先順位は真相表示 > 回答待ち表示。両者が同時に出ることはない（ギブアップ成功時に保留はクリアされる）ため、`else if` で問題ない
 - 履歴が多いターン数で回答待ちになると行数が奇数になり、ペア単位スクロールが上端で切れる可能性がある点は、既知の「残っている小さな改善」に残した（スクロール量を偶数に丸める修正は今回入れていない）
 
+## Phase 3 Step 3a で完成したもの（PuzzleId の UUID 化）
+
+- `Cargo.toml`: `uuid = { version = "1.29.3", features = ["v4"] }` を追加した
+- `src/domain/puzzle.rs`
+  - `PuzzleId::new`（任意の文字列を受け付ける公開コンストラクタ）を削除した。作り方は `generate()`（`Uuid::new_v4()` を文字列化）と `parse(&str) -> Result<Self, PuzzleError>`（`Uuid::parse_str` で検証し、`to_string()` の正規形で保持する）の2つだけにした
+  - `PuzzleError::InvalidId` を追加した（表示は `id must be a UUID string`）。`PuzzleError` の説明は「`Puzzle::new` が拒否する理由」から「新しい `PuzzleId` と `Puzzle` が拒否される理由」に広げた
+  - `Puzzle::new` の `# Errors` は従来どおり（`InvalidId` は返さない）
+  - `as_str` の doctest を `parse` の例に書き換えた
+- 呼び出し側の置換: `src/app/play.rs` の `sample_puzzle()` は固定 UUID 文字列の `parse(...).expect(...)` に、`src/domain/game.rs` のテストと `puzzle.rs` のテストは固定 ID ヘルパー `test_id()` の形にした。旧 `ids_with_same_value_are_equal` は削除した
+- テスト3件を追加した: `generated_ids_are_unique_and_round_trip_through_parse`、`parse_normalizes_uppercase_uuid_to_lowercase`、`parse_rejects_non_uuid_text`。当時はテスト87件 + doctest 2件
+- コミットは `domain: store puzzle ids as uuids` の1件
+
+## Phase 3 Step 3a で決めたこと
+
+- `PuzzleId::new` は非公開にし、`generate` と `parse` だけをコンストラクタにした。「常に正規形の UUID である」を型で保証するため。`PuzzleId` は `String` の newtype のまま（`as_str` とファイル名のため。Phase 1 の決定どおり）
+- `parse` の戻り値は `Option<Self>` ではなく `Result<Self, PuzzleError::InvalidId>` にした。失敗は `EmptyId` のような細分化はせず `InvalidId` の1種に寄せる
+- `parse` して `to_string()` し直すことで、大文字混じりなどの表記ゆれは小文字・ハイフンありの正規形に揃う。等価性とファイル名が一致する
+- `sample_puzzle()` とテストは `generate()` ではなく固定 UUID 文字列の `parse` で決定的にした
+
+## Phase 3 Step 3b で完成したもの（InvalidUrl の追加）
+
+- `Cargo.toml`: `url = "2.5.9"` を追加した
+- `src/domain/puzzle.rs`
+  - `Puzzle::normalize_source(source) -> Result<Source, PuzzleError>`（private ヘルパー）を追加した。`Manual` / `Generated` は素通しし、`Web` は trim してから `Url::parse` し、scheme が `http` / `https` のときだけ通して、`parsed.to_string()` の正規形で保存する。parse 失敗と scheme 不正はどちらも `InvalidUrl` に寄せる
+  - `Puzzle::new` の `source` フィールドを `Self::normalize_source(source)?` にし、最後のフィールドに置いた
+  - `PuzzleError::InvalidUrl` を追加した（表示は `source URL must be http or https`）。`Puzzle::new` の doc の `# Errors` にも追記した
+- テスト5件を追加した（`puzzle_with_source` ヘルパーも追加）: `accepts_http_and_https_source_urls`（正規化で末尾スラッシュが付くことも確認）、`rejects_ftp_source_urls`、`rejects_malformed_source_urls`（空文字・空白のみ・scheme なし）、`blank_title_is_reported_before_invalid_url`、`generated_source_is_accepted`。合計92件 + doctest 2件
+- コミットは `domain: validate web source urls` の1件
+
+## Phase 3 Step 3b で決めたこと
+
+- URL は元の文字列ではなく正規化形を保存する（例: `https://example.com` → `https://example.com/`）
+- 検証順序はタイトル → 問題文 → 真相 → URL とし、`blank_title_is_reported_before_invalid_url` で固定した
+- 空文字も `InvalidUrl` に含める（`EmptyUrl` は作らない。Phase 1 の決定どおり）。`url::ParseError` の詳細はドメイン層に持ち込まない
+- `Source::Web { url: String }` のままにした（`Url` 型にする案は見送り。Phase 1 の決定どおり）
+- `url` クレートは純粋なパースで IO を伴わないため、`domain` 層の「IO なし」のルールに反しない
+
 ## Phase 1 で決めたこと
 
 - 判定の名前: 質問への回答4種は `Answer`（Yes / No / Irrelevant / Partially）、最終解答の判定は `Verdict`（Correct / Close / Incorrect）。PLAN.md も同じ呼び方に更新済み
-- `PuzzleId` は `String` の newtype。問題 ID は UUID にする（Phase 3 で生成と検証を実装）
+- `PuzzleId` は `String` の newtype。問題 ID は UUID にする（Phase 3 Step 3a で実装済み）
 - `Language` はまず `English` / `Japanese` の2つ
 - `Puzzle` のフィールドは id・title・scenario・solution・hints・language・source の7つ。tags と created_at は Phase 3 で足す
 - `Puzzle` のフィールドは private。`Puzzle::new` が trim と空文字の検証を行い、空のタイトル・問題文・真相を持つ `Puzzle` を作れないようにする
@@ -431,13 +468,13 @@
 - 質問の記録は「回答が返ってから1回」にした（方式 A）。回答待ちの質問は Phase 2 の `State` が持ち、LLM が失敗したら捨てる
 - `record_turn` の判定は「終了済み → 空質問」の順。終了後は空文字でも `AlreadyFinished`
 - 質問は `impl Into<String>` で受け、trim 済みの `String` を `Turn` に保存する。`turns()` は `&[Turn]` を返す
-- 問題 ID は UUID。Phase 3 で `uuid`（v4）を追加し、`PuzzleId::generate` と `PuzzleId::parse` を実装する。`PuzzleId` は `String` の newtype のまま（`as_str` とファイル名のため）。`EmptyId` は作らない
+- 問題 ID は UUID。Phase 3 Step 3a で `uuid`（v4）を追加し、`PuzzleId::generate` と `PuzzleId::parse` を実装した。`PuzzleId` は `String` の newtype のまま（`as_str` とファイル名のため）。`EmptyId` は作らず、失敗は `InvalidId` の1種に寄せる。任意の文字列を受け付ける `PuzzleId::new` は非公開にした
 - Editor で出典 URL を手入力できるようにする。出典の表示用で、ページ取得はしない。取得は Discover（Phase 6）に任せる
-- URL は `url::Url` でパースし、`http` / `https` のみ許可する。`PuzzleError::InvalidUrl` を Phase 3 で追加する。空も `InvalidUrl` に含め、`EmptyUrl` は作らない
-- `PuzzleError` は今の3つ（`EmptyTitle` / `EmptyScenario` / `EmptySolution`）のまま。`InvalidUrl` は Phase 3 で追加する
+- URL は `url::Url` でパースし、`http` / `https` のみ許可する。`PuzzleError::InvalidUrl` を Phase 3 Step 3b で追加した。空も `InvalidUrl` に含め、`EmptyUrl` は作らない。保存は元の文字列ではなく正規化形にする
+- `PuzzleError` は当時3つ（`EmptyTitle` / `EmptyScenario` / `EmptySolution`）のままにしていたが、Step 3a で `InvalidId`、Step 3b で `InvalidUrl` を追加し、計5つになった
 - `Source::Web` は `String` のまま。`Source::Web { url: Url }` に変える案は、型で守れるが変更が大きいので見送り。Phase 3 で必要なら再検討する
 - Editor では URL を取得しない。取得する場合は Discover の取得経路を使い、SSRF・タイムアウト・サイズ制限を入れる（Phase 6）
-- `uuid` と `url` はまだ `Cargo.toml` に入れていない。Phase 3 で追加する
+- `uuid` と `url` は Phase 3 Step 3a / 3b で `Cargo.toml` に追加した。どちらも IO を伴わないパース・生成のみで、`domain` 層のルールに反しない
 
 ## ファイルの役割
 
@@ -451,7 +488,7 @@
 | `src/ui.rs` | Home / Play の描画（Play は本文・履歴・Ask・フッター、終了時は履歴末尾に真相表示、回答待ち中は履歴末尾に `Thinking...`）、`answer_label` とスナップショットテスト |
 | `src/logging.rs` | ファイルログの初期化と `LoggingError` |
 | `src/domain/mod.rs` | ドメイン層のモジュール宣言 |
-| `src/domain/puzzle.rs` | `PuzzleId`・`Language`・`Source`・`Puzzle`・`PuzzleError` と検証 |
+| `src/domain/puzzle.rs` | `PuzzleId`（`generate` / `parse`）・`Language`・`Source`・`Puzzle`（URL の検証と正規化）・`PuzzleError` と検証 |
 | `src/domain/game.rs` | `Answer`・`Turn`・`GameStatus`・`Verdict`・`GameSession`・`GameError` とゲーム進行 |
 
 ## 決めたこと・注意点
@@ -494,9 +531,9 @@
 - clippy の suggestion がコンパイルエラーになることがある（`assert_eq!(slice, [])` は型推論に失敗）。適用前に必ずコンパイルで確かめる
 - `GameStatus::Solved` は `submit_verdict(Verdict::Correct)` でのみ遷移する。`Close` / `Incorrect` は `Playing` のまま
 - `submit_verdict` は `Close` / `Incorrect` でも `Ok(())` を返す。呼び出し側は `status()` で結果を読む
-- `PuzzleId` はまだ空文字を許す。UUID 化と `PuzzleId::parse` は Phase 3
-- `Source::Web` の URL はまだ検証していない。Editor の URL 手入力と `PuzzleError::InvalidUrl` は Phase 3
-- `uuid` と `url` はまだ直接依存にない。Phase 3 で `Cargo.toml` に追加する
+- `PuzzleId` は正規形の UUID 文字列だけを保持する。作り方は `generate` と `parse` のみで、`new` は非公開。`parse` は表記ゆれを正規形に寄せる（Step 3a）
+- `Source::Web` の URL は `Puzzle::new` で検証・正規化される（`http` / `https` のみ許可し、保存は正規形。空も `InvalidUrl`。検証順序はタイトル → 問題文 → 真相 → URL）。Editor の URL 手入力は Phase 3 の本題で実装し、ページ取得はしない（Step 3b）
+- `uuid` と `url` は直接依存（Step 3a / 3b で追加）。どちらも IO を伴わない
 - `record_turn` は `question.into()` で `String` を所有してから `trim()` する。`trim()` は元の `String` を借りる `&str` を返すので、`trimmed` を使う間は元の `String` を drop できない
 - `domain` は ratatui・tokio・reqwest に依存していない（`src/domain` を検索して確認済み）
 
@@ -512,18 +549,15 @@ cargo run
 
 `cargo doc` は warning が出ないことも確認する。`cargo run` は Home で `q` / Esc、どの画面でも Ctrl+C で終了する。Home では `j` / `k` / 矢印で選択、Enter で決定する。Play はタイトルと問題文、履歴枠、Ask 入力枠を表示し、文字を打つと入力が増え、Backspace で消え、カーソルが入力の末尾に来る。Enter で質問を送信すると保留に入って入力欄はクリアされ、履歴の末尾に `Thinking...` が表示される。約0.8秒後にダミー回答 `IRRELEVANT` が履歴に増え、`Thinking...` は消える。回答待ち中も次の下書きを打て、その下書きは回答が返っても残る。次に Enter を押すと2問目を送信できる。Ctrl+G は回答待ち中もでき、遅れて届く回答で履歴が増えることはない。Ctrl+G でギブアップすると、履歴の末尾に `Solution:` と真相が表示され、入力欄は無効化されてカーソルも消え、フッターが `Esc back · Ctrl+C quit` になる。Esc で Home に戻る。
 
-## 次にやること（Phase 2 完了後）
+## 次にやること（Phase 3 Step 3b 完了後）
 
-Phase 2 は Step 3c まで完了し、閉じた。次は Phase 3（保存と手動作成）に進む。Phase 3 の Step 分割はまだ決めていないため、着手時に相談して決める。
+Phase 2 は Step 3c まで完了し、閉じた。Phase 3 では決定済みのドメイン側の変更として Step 3a（UUID 化）と Step 3b（`InvalidUrl` の追加）まで完了した。次は Phase 3 の本題の保存設計に進む。Step 分割はこれから相談して決める。
 
-1. Phase 3 の最初の候補（決定済みのドメイン側の変更）
-   - 問題 ID の UUID 化（`uuid` の v4 を追加し、`PuzzleId::generate` と `PuzzleId::parse` を実装する。`PuzzleId` は `String` の newtype のまま）
-   - `PuzzleError::InvalidUrl` の追加（`url` クレートでパースし、`http` / `https` のみ許可。空も `InvalidUrl` に含める）
-   - いずれも IO を伴わない変更で、単体テストを先に置ける
-2. Phase 3 の本題（設計を相談してから着手する）
+1. Phase 3 の本題（設計を相談してから着手する）
    - 設定（`config.toml` の読み書き）と問題の保存（`puzzles/<uuid>.toml` に1問1ファイル、`PuzzleRepository` trait）
    - Library と Editor の画面。Editor には複数行の入力欄が必要
    - `Puzzle` への `tags` と `created_at` の追加は保存設計に合わせて決める
+   - 保存場所（`directories` クレートのどのディレクトリを使うか）とファイル形式（TOML）の詳細を決める
 
 ヒントと最終解答の判定は Phase 5。`i18n::Text` と `ui::theme` は Step 4（Phase 8 の仕上げでも扱う）。
 
@@ -537,13 +571,13 @@ Phase 2 は Step 3c まで完了し、閉じた。次は Phase 3（保存と手�
 
 Phase 1 の未決事項はすべて解消した。
 
-- `PuzzleError`: 今は3つ。`InvalidUrl` は Phase 3
+- `PuzzleError`: 今は5つ（`InvalidId` / `EmptyTitle` / `EmptyScenario` / `EmptySolution` / `InvalidUrl`）。Step 3a / 3b で追加済み
 - `Verdict` の API: `submit_verdict` で決定・実装済み
-- 問題 ID: UUID（Phase 3 で実装）
-- 手入力 URL: 出典表示用に許可。取得はしない（Phase 3）
+- 問題 ID: UUID（Step 3a で実装済み）
+- 手入力 URL: 出典表示用に許可。検証と正規化は Step 3b で実装済み。Editor の手入力画面と取得なしの扱いは Phase 3 の本題
 - `GameSession` の所有: `Puzzle` を所有する（呼び出し側が clone して渡す）
 
-Phase 2 Step 1、Step 2a、2a 後の cleanup、2b、2c、2d、3a、3b、3c の未決事項は解消した。この後に決めることは `docs/PLAN.md` の「未決事項」と、実装中に相談する。主なものは次のとおり。
+Phase 2 Step 1、Step 2a、2a 後の cleanup、2b、2c、2d、3a、3b、3c と Phase 3 Step 3a、3b の未決事項は解消した。この後に決めることは `docs/PLAN.md` の「未決事項」と、実装中に相談する。主なものは次のとおり。
 
 - Play の文字入力・Backspace・Enter を `Action` にどう載せるか → `Action::Input(char)` / `Action::Backspace` / `Action::SubmitQuestion` で実装済み（2b-B+C、2c-B+C）。貼り付け用の `Input(String)` は作らない。ギブアップは `Action::GiveUp`（Ctrl+G）で実装済み（2d-B+C）
 - ダミー回答を同期で返すか、Step 3 で `tokio` を入れるか → Step 3b で `tokio` を導入して接続済み（`#[tokio::main]`、`EventStream`、`select!`、`mpsc`、`tokio::spawn`）。本物の LLM への差し替えは Phase 4

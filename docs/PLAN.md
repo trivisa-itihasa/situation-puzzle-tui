@@ -1,6 +1,6 @@
 # situation-puzzle-tui 実装計画書
 
-最終更新: 2026-12-03
+最終更新: 2026-12-18
 
 ## 概要とゴール
 
@@ -278,6 +278,8 @@ State・Action・update・Effect とイベントループを作り、Home と Pl
 `config.toml` の読み書き（なければ既定値）、`PuzzleRepository` trait と TOML ファイル版の実装、Library と Editor の画面を作る。Editor には複数行の入力欄が必要になる。
 
 問題 ID は UUID で生成し、保存ファイルから読み込むときも UUID として検証する。Editor の出典は Manual / Generated / Web から選べるようにし、Web のときは URL を手入力できる。URL は `url::Url` で `http` / `https` を検証し、不正なら `PuzzleError::InvalidUrl` を返す。URL のページ取得は Editor では行わない。
+
+2026-12-18 追記: 決定済みのドメイン側の変更として、Step 3a（`PuzzleId` の UUID 化。`generate` / `parse` と `PuzzleError::InvalidId` を追加し、`PuzzleId::new` は非公開化）と Step 3b（`PuzzleError::InvalidUrl` の追加。`http` / `https` のみ許可し、正規化形を保存する）を実装した。次は本題の保存設計（設定、`PuzzleRepository`、Library / Editor 画面）を相談して決める。詳細は `docs/STATUS.md`。
 
 完了の目安: 問題を書いて保存し、再起動後も一覧から遊べる。
 
