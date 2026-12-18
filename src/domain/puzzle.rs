@@ -119,7 +119,7 @@ impl Puzzle {
     /// # Errors
     ///
     /// Returns [`PuzzleError`] when the title, scenario, or solution is blank,
-    /// or [`PuzzleError::InvalidUrl`] when the source URL is not valid http or https URL.
+    /// or [`PuzzleError::InvalidUrl`] when the source URL is not a valid http or https URL.
     pub fn new(
         id: PuzzleId,
         title: String,
@@ -199,7 +199,7 @@ pub enum PuzzleError {
     /// The solution is empty or only whitespace.
     #[error("solution must not be blank")]
     EmptySolution,
-    /// The puzzle source is unpersable or not http or https.
+    /// The puzzle source is unparsable or not http or https.
     #[error("source URL must be http or https")]
     InvalidUrl,
 }
