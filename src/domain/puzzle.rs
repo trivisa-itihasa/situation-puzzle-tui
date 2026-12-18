@@ -1,5 +1,6 @@
 //! Puzzle data and its validation rules.
 
+use url::Url;
 use uuid::Uuid;
 
 /// Identifies a puzzle.
@@ -98,11 +99,27 @@ impl Puzzle {
         Ok(value.to_owned())
     }
 
+    fn normalize_source(source: Source) -> Result<Source, PuzzleError> {
+        match source {
+            Source::Web { url } => {
+                let parsed = Url::parse(url.trim()).map_err(|_| PuzzleError::InvalidUrl)?;
+                match parsed.scheme() {
+                    "http" | "https" => Ok(Source::Web {
+                        url: parsed.to_string(),
+                    }),
+                    _ => Err(PuzzleError::InvalidUrl),
+                }
+            }
+            other => Ok(other),
+        }
+    }
+
     /// Creates a puzzle.
     ///
     /// # Errors
     ///
-    /// Returns [`PuzzleError`] when the title, scenario, or solution is blank.
+    /// Returns [`PuzzleError`] when the title, scenario, or solution is blank,
+    /// or [`PuzzleError::InvalidUrl`] when the source URL is not valid http or https URL.
     pub fn new(
         id: PuzzleId,
         title: String,
@@ -127,7 +144,7 @@ impl Puzzle {
             solution: Self::non_empty(solution, PuzzleError::EmptySolution)?,
             hints,
             language,
-            source,
+            source: Self::normalize_source(source)?,
         })
     }
 
@@ -182,6 +199,9 @@ pub enum PuzzleError {
     /// The solution is empty or only whitespace.
     #[error("solution must not be blank")]
     EmptySolution,
+    /// The puzzle source is unpersable or not http or https.
+    #[error("source URL must be http or https")]
+    InvalidUrl,
 }
 
 #[cfg(test)]
@@ -213,6 +233,18 @@ mod tests {
             hints,
             Language::English,
             Source::Manual,
+        )
+    }
+
+    fn puzzle_with_source(source: Source) -> Result<Puzzle, PuzzleError> {
+        Puzzle::new(
+            test_id(),
+            "T".to_owned(),
+            "S".to_owned(),
+            "A".to_owned(),
+            vec![],
+            Language::English,
+            source,
         )
     }
 
@@ -330,5 +362,95 @@ mod tests {
         assert_eq!(PuzzleId::parse(""), Err(PuzzleError::InvalidId));
         assert_eq!(PuzzleId::parse("p1"), Err(PuzzleError::InvalidId));
         assert_eq!(PuzzleId::parse("not-a-uuid"), Err(PuzzleError::InvalidId));
+    }
+
+    #[test]
+    fn accepts_http_and_https_source_urls() {
+        let https = puzzle_with_source(Source::Web {
+            url: "https://example.com".to_owned(),
+        })
+        .expect("valid https url");
+        assert_eq!(
+            https.source(),
+            &Source::Web {
+                url: "https://example.com/".to_owned(),
+            }
+        );
+
+        let http = puzzle_with_source(Source::Web {
+            url: "http://example.com".to_owned(),
+        })
+        .expect("valid http url");
+        assert_eq!(
+            http.source(),
+            &Source::Web {
+                url: "http://example.com/".to_owned(),
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_ftp_source_urls() {
+        assert_eq!(
+            puzzle_with_source(Source::Web {
+                url: "ftp://example.com/file".to_owned()
+            }),
+            Err(PuzzleError::InvalidUrl)
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_source_urls() {
+        assert_eq!(
+            puzzle_with_source(Source::Web { url: String::new() }),
+            Err(PuzzleError::InvalidUrl)
+        );
+
+        assert_eq!(
+            puzzle_with_source(Source::Web {
+                url: " ".to_owned()
+            }),
+            Err(PuzzleError::InvalidUrl)
+        );
+
+        assert_eq!(
+            puzzle_with_source(Source::Web {
+                url: "example.com/path".to_owned()
+            }),
+            Err(PuzzleError::InvalidUrl)
+        );
+    }
+
+    #[test]
+    fn blank_title_is_reported_before_invalid_url() {
+        assert_eq!(
+            Puzzle::new(
+                test_id(),
+                " ".to_owned(),
+                "S".to_owned(),
+                "A".to_owned(),
+                vec![],
+                Language::English,
+                Source::Web {
+                    url: "example.com".to_owned()
+                }
+            ),
+            Err(PuzzleError::EmptyTitle)
+        );
+    }
+
+    #[test]
+    fn generated_source_is_accepted() {
+        let puzzle = Puzzle::new(
+            test_id(),
+            "T".to_owned(),
+            "S".to_owned(),
+            "A".to_owned(),
+            vec![],
+            Language::English,
+            Source::Generated,
+        )
+        .expect("generated source is accepted");
+        assert_eq!(puzzle.source(), &Source::Generated);
     }
 }
