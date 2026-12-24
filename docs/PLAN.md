@@ -281,6 +281,8 @@ State・Action・update・Effect とイベントループを作り、Home と Pl
 
 2026-12-18 追記: 決定済みのドメイン側の変更として、Step 3a（`PuzzleId` の UUID 化。`generate` / `parse` と `PuzzleError::InvalidId` を追加し、`PuzzleId::new` は非公開化）と Step 3b（`PuzzleError::InvalidUrl` の追加。`http` / `https` のみ許可し、正規化形を保存する）を実装した。次は本題の保存設計（設定、`PuzzleRepository`、Library / Editor 画面）を相談して決める。詳細は `docs/STATUS.md`。
 
+2026-12-24 追記: 本題の保存設計を Step 3c-A（DTO変換と trait）と 3c-B（TOMLファイル実装）に分け、3c-A を実装した。まず storage 層だけを先行させ、画面はその後に繋ぐ。serde は domain に付けず `storage` の DTO（`PuzzleFile`）で変換し、読み込みは `Puzzle::new` を通す。`PuzzleRepository` trait は同期で、保存場所は問題が `data_dir/puzzles/<uuid>.toml`、設定が `config_dir/config.toml`（中身は Phase 4）。`tags` と `created_at` は後回し。次は 3c-B。詳細は `docs/STATUS.md`。
+
 完了の目安: 問題を書いて保存し、再起動後も一覧から遊べる。
 
 ### Phase 4: LLM 接続（BYOK）

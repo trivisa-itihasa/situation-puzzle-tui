@@ -1,16 +1,16 @@
 # 進捗と引き継ぎ
 
-最終更新: 2026-12-18
-最終実装コミット: Phase 3 Step 3b の実装コミット（`05dc53a`）
-テスト: `cargo test` は 92 件 + doctest 2 件。clippy、fmt、`cargo doc` も warning なしで通る。
+最終更新: 2026-12-24
+最終実装コミット: Phase 3 Step 3c-A の実装コミット（`0804971`）
+テスト: `cargo test` は 98 件 + doctest 2 件。`cargo fmt --check` と `cargo doc --no-deps` は通る。`cargo clippy --all-targets -- -D warnings` は、未接続の `dead_code`（Step 3c-B で接続予定）に加えて `implicit_clone` と `doc_link_with_quotes`／`doc_markdown` が残っており赤（詳細は Step 3c-A の節）。
 
 実装計画は `docs/PLAN.md`。このファイルは「今どこまで終わっていて、次に何をするか」を新しいセッションに引き継ぐためのもの。
 
 ## 現在のフェーズ
 
-**Phase 2（TUI の骨組み）完了。** Phase 0（準備）、Phase 1（ドメイン）、Phase 2 Step 1（`app` の骨格、keymap、Home 画面、イベントループ）、Step 2a（`PlayState`、サンプル問題、Play 画面の描画）、cleanup（`ScreenKind`、Play テキストの `Line` 化、doc 修正）、Step 2b（2b-A: `PlayState` の入力編集、2b-B+C: `Action` / keymap / `update` の接続、2b-D: Ask 入力枠とカーソルの描画）、Step 2c（2c-A: `PlayState::submit_question`、2c-B+C: `Action::SubmitQuestion` と keymap / `update` の接続、ダミー回答は同期固定 `Irrelevant`、2c-D: チャット形式の履歴表示とスクロール）、Step 2d（2d-A: `PlayState::give_up`、2d-B+C: `Action::GiveUp` と Ctrl+G の keymap / `update` の接続、2d-D: 真相表示とフッター、終了後の入力欄の扱い）、Step 3a（3a-1: `PlayState` の保留中の質問と `Action::AnswerReceived`、3a-2: `update` が `Option<Effect>` を返す形と旧 `submit_question` の削除）、Step 3b（`tokio` 導入、`EventStream` と `select!` による非同期イベントループ、ダミー回答の `Effect` 実行）、Step 3c（回答待ち中の `Thinking...` 表示）まで完了。ハードコードした1問をダミーの回答で最後まで遊べるようになり、Phase 2 の完了目安を満たした。続けて Phase 3（保存と手動作成）に進み、決定済みのドメイン側の変更として Step 3a（`PuzzleId` の UUID 化）と Step 3b（`PuzzleError::InvalidUrl` の追加）まで完了した。次は Phase 3 の本題（保存設計）の Step 分割を相談して決める。
+**Phase 2（TUI の骨組み）完了。** Phase 0（準備）、Phase 1（ドメイン）、Phase 2 Step 1（`app` の骨格、keymap、Home 画面、イベントループ）、Step 2a（`PlayState`、サンプル問題、Play 画面の描画）、cleanup（`ScreenKind`、Play テキストの `Line` 化、doc 修正）、Step 2b（2b-A: `PlayState` の入力編集、2b-B+C: `Action` / keymap / `update` の接続、2b-D: Ask 入力枠とカーソルの描画）、Step 2c（2c-A: `PlayState::submit_question`、2c-B+C: `Action::SubmitQuestion` と keymap / `update` の接続、ダミー回答は同期固定 `Irrelevant`、2c-D: チャット形式の履歴表示とスクロール）、Step 2d（2d-A: `PlayState::give_up`、2d-B+C: `Action::GiveUp` と Ctrl+G の keymap / `update` の接続、2d-D: 真相表示とフッター、終了後の入力欄の扱い）、Step 3a（3a-1: `PlayState` の保留中の質問と `Action::AnswerReceived`、3a-2: `update` が `Option<Effect>` を返す形と旧 `submit_question` の削除）、Step 3b（`tokio` 導入、`EventStream` と `select!` による非同期イベントループ、ダミー回答の `Effect` 実行）、Step 3c（回答待ち中の `Thinking...` 表示）まで完了。ハードコードした1問をダミーの回答で最後まで遊べるようになり、Phase 2 の完了目安を満たした。続けて Phase 3（保存と手動作成）に進み、決定済みのドメイン側の変更として Step 3a（`PuzzleId` の UUID 化）と Step 3b（`PuzzleError::InvalidUrl` の追加）まで完了した。本題の保存設計は、まず UI を触らず `storage` 層だけを作る方針に決め（Step 3c-A: DTO変換と `PuzzleRepository` trait）、実装まで完了した。次は Step 3c-B（`PuzzleRepository` の TOMLファイル実装）。
 
-`PuzzleId` の UUID 化と `PuzzleError::InvalidUrl` の追加は実装済み。Editor の URL 手入力は Phase 3 の本題で実装する。決定は「Phase 1 で決めたこと」に残してある。
+`PuzzleId` の UUID 化と `PuzzleError::InvalidUrl` の追加は実装済み。Editor の URL 手入力は Phase 3 の本題で実装する。決定は「Phase 1 で決めたこと」と Step 3c-A の「で決めたこと」に残してある。
 
 ## Phase 0 で完成したもの
 
@@ -455,6 +455,33 @@
 - `Source::Web { url: String }` のままにした（`Url` 型にする案は見送り。Phase 1 の決定どおり）
 - `url` クレートは純粋なパースで IO を伴わないため、`domain` 層の「IO なし」のルールに反しない
 
+## Phase 3 Step 3c-A で完成したもの（DTO変換と trait）
+
+- `Cargo.toml`: `serde`（`derive` feature）と `toml` を直接依存に、`tempfile` を dev 依存に追加した
+- `src/lib.rs`: `pub mod storage;` を追加した
+- `src/storage/mod.rs`（新規）
+  - `PuzzleFile`: TOML 表現用の DTO（検証なしの素の入れ物）。フィールドは `id`・`title`・`scenario`・`solution`・`hints`・`language`・`source` で、`Puzzle` と同じ形だが全て `String` / `Vec<String>`。「domain に serde を付けない」ための間の中間構造体
+  - `SourceFile`: `#[serde(tag = "type", rename_all = "lowercase")]` の内部タグ付き enum（`manual` / `generated` / `web { url }`）
+  - `PuzzleFile::from_puzzle(&Puzzle) -> Self`: アクセサから DTO へコピーする。`hints` は `to_vec()`、`language` はファイル用の小文字列（下記）にする
+  - `PuzzleFile::to_puzzle(&self) -> Result<Puzzle, StorageError>`: `PuzzleId::parse(&self.id)?` と `Puzzle::new(...)?` を通す。trim・空判定・URL正規化はドメイン側に任せ、ここでは再実装しない。全体を `Ok(Puzzle::new(...)?)` で包む（`Puzzle::new` の `PuzzleError` を `?` で `StorageError` に変換してから取り出す）
+  - 変換ヘルパー: `language_to_string`（`"english"` / `"japanese"`）、`parse_language`（trim して小文字化してから判定し、未知は `UnknownLanguage`）、`source_to_file` / `source_from_file`
+  - `StorageError`: `InvalidPuzzle(#[from] PuzzleError)` と `UnknownLanguage(String)` の2つ（`thiserror`、今は `PartialEq` 付き）
+  - `PuzzleRepository` trait: 同期 trait で、`save` / `load` / `list` / `delete`。doc に約束を書いた（下記）
+- テスト6件を追加した: `round_trips_a_manual_puzzle`、`round_trips_a_web_puzzle`、`round_trips_a_japanese_puzzle`、`to_puzzle_rejects_an_invalid_id`、`to_puzzle_rejects_an_unknown_language`、`to_puzzle_rejects_a_blank_title`。合計98件 + doctest 2件
+- コミットは `storage: add puzzle file conversion and repository trait` の1件（`0804971`）
+- まだ未接続: ファイルIOは一切ない。`PuzzleFile` と変換関数は private のため、テスト以外から使われず clippy の `dead_code` が出る（Step 3c-B でリポジトリ実装から使うと解消する予定）。このほかに `to_puzzle` 内の `to_owned()` に対する `implicit_clone` 4件と、`save` の doc の `['StorageError']` に対する `doc_link_with_quotes`／`doc_markdown` が残っており、Step 3c-B の前に直す
+
+## Phase 3 Step 3c-A で決めたこと
+
+- 次の1ステップは画面を含めず `storage` 層だけにする（Library / Editor はその後）。保存の往復を先にテストで固定してから画面に繋ぐ
+- `Puzzle` への `tags` と `created_at` の追加は後回しにする。`Puzzle::new` のシグネチャ変更を避け、必要になったら DTO に `#[serde(default)]` で後付けできる形にする
+- serde は `domain` に付けず、`storage` 側の DTO で変換する。ファイルから直接 `Puzzle` を作ると `Puzzle::new` の検証を迂回できるため
+- 保存場所は、問題を `data_dir/puzzles/<uuid>.toml`（1問1ファイル）、設定を `config_dir/config.toml` と決めた。config の中身は LLM 設定が必要になる Phase 4 で実装する（場所だけ先に決めた）
+- trait は同期で始める。小さいファイルの読み書きに `async` の理由がないため
+- trait の約束: `save` は同じIDがあれば置き換える。`load` は存在しなければ `Ok(None)`。`list` は未保存なら空を返し、保存済みはID順に並べる。`delete` は存在しなくても成功する（何度呼んでもよい）
+- `language` はファイル上は小文字の `"english"` / `"japanese"` で持ち、LLM プロンプト用の `Language::as_str()`（`"English"`）とは分ける。読み込み時は trim と小文字化で表記ゆれを吸収する
+- `to_puzzle` は `&self` を受け取り、フィールドを clone して `Puzzle::new` に渡す形にした（`self` を消費する案は `into_puzzle` と改名する案もあったが、借用のまま使える形を選んだ）。そのため `SourceFile` にも `Clone` を付けた
+
 ## Phase 1 で決めたこと
 
 - 判定の名前: 質問への回答4種は `Answer`（Yes / No / Irrelevant / Partially）、最終解答の判定は `Verdict`（Correct / Close / Incorrect）。PLAN.md も同じ呼び方に更新済み
@@ -487,6 +514,7 @@
 | `src/app/play.rs` | `PlayState`（入力編集と終了後のガード、`PendingRequest` の保留、`start_question` / `record_answer`、`give_up`（成功時に下書きと保留をクリア））・サンプル問題と Play の状態 |
 | `src/ui.rs` | Home / Play の描画（Play は本文・履歴・Ask・フッター、終了時は履歴末尾に真相表示、回答待ち中は履歴末尾に `Thinking...`）、`answer_label` とスナップショットテスト |
 | `src/logging.rs` | ファイルログの初期化と `LoggingError` |
+| `src/storage/mod.rs` | `Puzzle` と TOML 表現の DTO 変換（`PuzzleFile` / `SourceFile`）、`StorageError`、`PuzzleRepository` trait（ファイルIOの実装は Step 3c-B） |
 | `src/domain/mod.rs` | ドメイン層のモジュール宣言 |
 | `src/domain/puzzle.rs` | `PuzzleId`（`generate` / `parse`）・`Language`・`Source`・`Puzzle`（URL の検証と正規化）・`PuzzleError` と検証 |
 | `src/domain/game.rs` | `Answer`・`Turn`・`GameStatus`・`Verdict`・`GameSession`・`GameError` とゲーム進行 |
@@ -536,6 +564,10 @@
 - `uuid` と `url` は直接依存（Step 3a / 3b で追加）。どちらも IO を伴わない
 - `record_turn` は `question.into()` で `String` を所有してから `trim()` する。`trim()` は元の `String` を借りる `&str` を返すので、`trimmed` を使う間は元の `String` を drop できない
 - `domain` は ratatui・tokio・reqwest に依存していない（`src/domain` を検索して確認済み）
+- `storage` の DTO は検証を持たない。読み込み時は必ず `PuzzleId::parse` と `Puzzle::new` を通すので、壊れたファイルから不正な `Puzzle` は作れない（Step 3c-A）
+- `PuzzleRepository` trait は同期。約束は「`save` は同IDを置き換える、`load` はなければ `None`、`list` はなければ空でID順、`delete` はなくても成功」（Step 3c-A で doc に固定）
+- `StorageError` は今は `InvalidPuzzle` と `UnknownLanguage` の2つで `PartialEq` が付いている。Step 3c-B で `std::io::Error` を含むバリアントを足すときは `PartialEq` を外す必要があり、そのとき拒否テストは `assert_eq!` から `matches!` に変える予定
+- Step 3c-A 時点の clippy は赤。`dead_code` は Step 3c-B の接続で解消予定で、`to_puzzle` 内の `implicit_clone`（`to_owned()` → `clone()`）と `save` の doc のリンク表記は Step 3c-B の前に直す
 
 ## 確認コマンド
 
@@ -549,15 +581,19 @@ cargo run
 
 `cargo doc` は warning が出ないことも確認する。`cargo run` は Home で `q` / Esc、どの画面でも Ctrl+C で終了する。Home では `j` / `k` / 矢印で選択、Enter で決定する。Play はタイトルと問題文、履歴枠、Ask 入力枠を表示し、文字を打つと入力が増え、Backspace で消え、カーソルが入力の末尾に来る。Enter で質問を送信すると保留に入って入力欄はクリアされ、履歴の末尾に `Thinking...` が表示される。約0.8秒後にダミー回答 `IRRELEVANT` が履歴に増え、`Thinking...` は消える。回答待ち中も次の下書きを打て、その下書きは回答が返っても残る。次に Enter を押すと2問目を送信できる。Ctrl+G は回答待ち中もでき、遅れて届く回答で履歴が増えることはない。Ctrl+G でギブアップすると、履歴の末尾に `Solution:` と真相が表示され、入力欄は無効化されてカーソルも消え、フッターが `Esc back · Ctrl+C quit` になる。Esc で Home に戻る。
 
-## 次にやること（Phase 3 Step 3b 完了後）
+## 次にやること（Phase 3 Step 3c-A 完了後）
 
-Phase 2 は Step 3c まで完了し、閉じた。Phase 3 では決定済みのドメイン側の変更として Step 3a（UUID 化）と Step 3b（`InvalidUrl` の追加）まで完了した。次は Phase 3 の本題の保存設計に進む。Step 分割はこれから相談して決める。
+Phase 2 は Step 3c まで完了し、閉じた。Phase 3 では Step 3a（UUID 化）、Step 3b（`InvalidUrl` の追加）に続き、本題の保存設計を Step 3c-A（DTO変換と trait）と 3c-B（TOMLファイル実装）に分けた。3c-A まで完了した。
 
-1. Phase 3 の本題（設計を相談してから着手する）
-   - 設定（`config.toml` の読み書き）と問題の保存（`puzzles/<uuid>.toml` に1問1ファイル、`PuzzleRepository` trait）
-   - Library と Editor の画面。Editor には複数行の入力欄が必要
-   - `Puzzle` への `tags` と `created_at` の追加は保存設計に合わせて決める
-   - 保存場所（`directories` クレートのどのディレクトリを使うか）とファイル形式（TOML）の詳細を決める
+1. Phase 3 Step 3c-B（次にやること）
+   - `TomlPuzzleRepository`（ディレクトリを `PathBuf` で受け取る）を実装し、`PuzzleRepository` の `save` / `load` / `list` / `delete` を TOML ファイル1問1ファイルで提供する。`load` と `list` のファイル読み込みは `read_puzzle` のような小関数に切り出す
+   - `StorageError` に、パスと `#[source]` を持つ IO・parse・encode のバリアントを足す（`PartialEq` は外し、拒否テストは `matches!` に変える）
+   - Step 3c-A の clippy 残件を直す（`implicit_clone`、`save` の doc、`dead_code` は接続で解消）
+   - `tempfile` の一時ディレクトリでテストする: 保存→読み込みの往復、`<uuid>.toml` というファイル名、存在しないIDで `None`、ID順の `list`、未保存で空、同IDの上書き、削除、`.toml` でないファイルの無視、壊れた TOML でエラー
+   - 既定の保存ディレクトリ（`ProjectDirs` の `data_dir/puzzles`）の解決は、画面接続のときに composition root で行う
+2. Library と Editor の画面。Editor には複数行の入力欄が必要
+   - `config.toml` の中身は Phase 4 で実装する（場所は `config_dir/config.toml` と決定済み）
+   - `Puzzle` への `tags` と `created_at` は後回し（3c-A で決定）
 
 ヒントと最終解答の判定は Phase 5。`i18n::Text` と `ui::theme` は Step 4（Phase 8 の仕上げでも扱う）。
 
@@ -577,11 +613,11 @@ Phase 1 の未決事項はすべて解消した。
 - 手入力 URL: 出典表示用に許可。検証と正規化は Step 3b で実装済み。Editor の手入力画面と取得なしの扱いは Phase 3 の本題
 - `GameSession` の所有: `Puzzle` を所有する（呼び出し側が clone して渡す）
 
-Phase 2 Step 1、Step 2a、2a 後の cleanup、2b、2c、2d、3a、3b、3c と Phase 3 Step 3a、3b の未決事項は解消した。この後に決めることは `docs/PLAN.md` の「未決事項」と、実装中に相談する。主なものは次のとおり。
+Phase 2 Step 1、Step 2a、2a 後の cleanup、2b、2c、2d、3a、3b、3c と Phase 3 Step 3a、3b、3c-A の未決事項は解消した。この後に決めることは `docs/PLAN.md` の「未決事項」と、実装中に相談する。主なものは次のとおり。
 
 - Play の文字入力・Backspace・Enter を `Action` にどう載せるか → `Action::Input(char)` / `Action::Backspace` / `Action::SubmitQuestion` で実装済み（2b-B+C、2c-B+C）。貼り付け用の `Input(String)` は作らない。ギブアップは `Action::GiveUp`（Ctrl+G）で実装済み（2d-B+C）
 - ダミー回答を同期で返すか、Step 3 で `tokio` を入れるか → Step 3b で `tokio` を導入して接続済み（`#[tokio::main]`、`EventStream`、`select!`、`mpsc`、`tokio::spawn`）。本物の LLM への差し替えは Phase 4
 - ギブアップを 2c の残りとして先に扱うか、Step 3 の後に回すか → Step 3 より先に Step 2d として扱うことに決定（2026-12-11）。2d-A / B+C / D は完了し、Step 2d は閉じた
 - `tokio` の feature をいつ絞るか → `full` は仮置き。必要なものだけに絞る作業を「残っている小さな改善」に残した（Phase 4 の `reqwest` 導入前後で再検討）
-- Phase 3 の Step 分割と保存設計（設定ファイルの問題の置き場所、`PuzzleRepository` の形、Editor の複数行入力をどう作るか）
+- Phase 3 の保存設計: Step 3c-A で分割と設計を決定し、DTO変換と trait を実装済み。残りは Step 3c-B のリポジトリ本体、既定パスの解決と画面接続、Editor の複数行入力をどう作るか
 - `i18n::Text` と `ui::theme` の適用タイミング（Step 4 / Phase 8）

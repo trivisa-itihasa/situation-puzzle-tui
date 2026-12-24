@@ -146,10 +146,10 @@ RUST_LOG=debug cargo run    # ログはログファイルに出る
 
 <!-- オーナーが更新する -->
 
-- 現在のフェーズ: Phase 3（保存と手動作成）の決定済みのドメイン側の変更として Step 3a（UUID 化）と Step 3b（`InvalidUrl` の追加）まで完了した。次は本題の保存設計に進む（Step 分割はこれから相談する）
-- 直近の目標: 本題の保存設計（設定ファイル、`PuzzleRepository`、Library / Editor 画面）の Step 分割と設計を相談して決める
-- 困っていること: なし
-- 引き継ぎ: `docs/STATUS.md` に Phase 0〜Phase 2 Step 3c と Phase 3 Step 3a / 3b の完了内容と決定（`Verdict`、UUID、`Screen::Play(Box<PlayState>)`、`&Screen`、`Action::Input(char)` / `Backspace` / `SubmitQuestion` / `AnswerReceived` / `GiveUp`、`Effect::AskQuestion` と `Option<Effect>`、Ctrl+G は確認画面なしの1発、Ask 入力枠とカーソル、チャット形式の履歴とペア単位のスクロール、履歴末尾の真相表示、終了後の入力無効化、回答待ち中の入力とギブアップ、`#[tokio::main]` と非同期イベントループ（`EventStream` / `select!` / `mpsc`）、ダミー回答の `Effect` 実行、回答待ち中の `Thinking...` 表示、`PuzzleId::generate` / `parse` と `InvalidId`、`InvalidUrl` と URL の正規化保存）をまとめてある
+- 現在のフェーズ: Phase 3（保存と手動作成）で Step 3a（UUID 化）、Step 3b（`InvalidUrl` の追加）に続き、本題の保存設計を Step 3c-A（DTO変換と trait）と 3c-B（TOMLファイル実装）に分け、3c-A まで完了した。次は Step 3c-B
+- 直近の目標: Step 3c-B として `PuzzleRepository` の TOMLファイル実装（`save` / `load` / `list` / `delete` と `tempfile` テスト）を実装する
+- 困っていること: なし（Step 3c-A 時点で clippy が赤。未接続の `dead_code` は 3c-B で解消予定で、`implicit_clone` と `save` の doc のリンク表記は 3c-B の前に直す）
+- 引き継ぎ: `docs/STATUS.md` に Phase 0〜Phase 2 Step 3c と Phase 3 Step 3a / 3b / 3c-A の完了内容と決定（`Verdict`、UUID、`Screen::Play(Box<PlayState>)`、`&Screen`、`Action::Input(char)` / `Backspace` / `SubmitQuestion` / `AnswerReceived` / `GiveUp`、`Effect::AskQuestion` と `Option<Effect>`、Ctrl+G は確認画面なしの1発、Ask 入力枠とカーソル、チャット形式の履歴とペア単位のスクロール、履歴末尾の真相表示、終了後の入力無効化、回答待ち中の入力とギブアップ、`#[tokio::main]` と非同期イベントループ（`EventStream` / `select!` / `mpsc`）、ダミー回答の `Effect` 実行、回答待ち中の `Thinking...` 表示、`PuzzleId::generate` / `parse` と `InvalidId`、`InvalidUrl` と URL の正規化保存、DTO変換と `PuzzleRepository` trait の約束）をまとめてある
 - 決定: 問題 ID は UUID（Step 3a で実装済み）。`PuzzleId` は `String` の newtype のまま、`new` は非公開で `generate` / `parse` のみが作り方。`parse` は `Result<Self, PuzzleError::InvalidId>` を返す。Editor の URL 手入力は出典表示用に許可し、`PuzzleError::InvalidUrl` を Step 3b で追加済み（`PuzzleError` は計5つ）。URL は正規化形を保存する
 - 決定: Play の状態は `Screen::Play(Box<PlayState>)`。`State` は `PartialEq` を持たず、テストは `matches!` を使う
 - 決定: 入力は `char` を1文字ずつ `Action` に載せる。カーソル位置の幅は `unicode-width` で計算する
@@ -160,6 +160,7 @@ RUST_LOG=debug cargo run    # ログはログファイルに出る
 - 決定: Step 3c として、回答待ち中は履歴の末尾に `Thinking...` を表示する。真相表示を優先し、両者は同時に出ない。スピナーは未導入
 - 決定: Phase 3 Step 3a として `PuzzleId` を UUID 化した。`uuid` の v4 を追加し、`generate` と `parse`（`Result<Self, PuzzleError::InvalidId>`）だけをコンストラクタにした。`parse` は `to_string()` で正規形に寄せるため、表記ゆれが吸収される
 - 決定: Phase 3 Step 3b として `PuzzleError::InvalidUrl` を追加した。`url` クレートでパースし、`http` / `https` のみ許可して正規化形を保存する。空も `InvalidUrl` に含め、検証順序はタイトル → 問題文 → 真相 → URL とした
+- 決定: Phase 3 Step 3c-A として `storage` の DTO変換（`PuzzleFile` / `SourceFile`）と `PuzzleRepository` trait を実装した。次は 3c-B（TOMLファイル実装）。画面は触らず storage 層だけを先行し、`tags` / `created_at` は後回し。serde は domain に付けず DTO で変換し、読み込みは `Puzzle::new` を通す。trait は同期で、約束は「`save` は同IDを置き換える、`load` はなければ `None`、`list` はなければ空でID順、`delete` はなくても成功」。保存場所は問題が `data_dir/puzzles/<uuid>.toml`、設定が `config_dir/config.toml`（中身は Phase 4）。`language` はファイル上は小文字で持ち、`Language::as_str` とは分ける。`serde` / `toml` / `tempfile`（dev）を追加した
 
 ## 返答のスタイル
 
