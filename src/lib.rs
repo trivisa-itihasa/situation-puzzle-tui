@@ -9,6 +9,7 @@ use tokio::sync::mpsc;
 pub mod app;
 pub mod domain;
 pub mod logging;
+pub mod storage;
 pub mod ui;
 
 /// Starts the application.
